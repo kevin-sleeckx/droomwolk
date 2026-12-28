@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   Home,
   ListChecks,
@@ -7,6 +8,7 @@ import {
   Music,
   SmilePlus,
 } from 'lucide-react';
+import { AuthGate } from './components/AuthGate';
 import { CheckInView } from './components/CheckInView';
 import { DimmerOverlay } from './components/DimmerOverlay';
 import { EveningCardFlow } from './components/EveningCardFlow';
@@ -16,9 +18,49 @@ import { ParentView } from './components/ParentView';
 import { RitualView } from './components/RitualView';
 import { SoundView } from './components/SoundView';
 import { StarfieldBackground } from './components/StarfieldBackground';
-import { AppState, ActivityKind, BodySignalId, FeelingId, PanicToolId, TabId } from './types';
+import {
+  clearAllWorriesInCloud,
+  deleteAllLogsInCloud,
+  deleteEveningLogFromCloud,
+  deleteMemberFromCloud,
+  deleteWorryFromCloud,
+  ensureInitialCloudDocs,
+  migrateLocalDataToCloud,
+  resolveUserRole,
+  saveDailyStateToCloud,
+  saveEveningLogToCloud,
+  saveParentLockToCloud,
+  saveSettingsToCloud,
+  saveWorryToCloud,
+  subscribeDailyState,
+  subscribeLogs,
+  subscribeMembers,
+  subscribeParentLock,
+  subscribeSettings,
+  subscribeWorries,
+  updateMemberRoleInCloud,
+  upsertMemberInCloud,
+} from './lib/cloudSync';
+import {
+  InvitableRole,
+  WorkspaceMember,
+  WorkspaceRole,
+  auth,
+  googleProvider,
+} from './lib/firebase';
+import {
+  ActivityKind,
+  AppState,
+  BodySignalId,
+  EveningLog,
+  FeelingId,
+  PanicToolId,
+  TabId,
+} from './types';
 import { SoundChannelId, sleepAudio } from './utils/audioEngine';
 import {
+  SETTINGS_STORAGE_KEY,
+  STORAGE_KEY,
   addChatCard,
   addRitualStep,
   addWorry,
@@ -26,6 +68,7 @@ import {
   deleteChatCard,
   deleteRitualStep,
   fullResetPreserveSettings,
+  getTodayISO,
   getVisibleRitualSteps,
   loadState,
   moveRitualStep,
@@ -55,8 +98,48 @@ const NAV_ITEMS: { id: TabId; label: string; shortLabel: string; icon: typeof Ho
   { id: 'ouders', label: 'Ouders', shortLabel: 'Ouders', icon: Lock },
 ];
 
+type AuthPhase = 'loading' | 'signed_out' | 'unauthorized' | 'ready';
+
+function checkHasLocalMigrationData(): boolean {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Partial<AppState>;
+    const hasLogs = Array.isArray(parsed.logs) && parsed.logs.length > 0;
+    const hasWorries = Array.isArray(parsed.worries) && parsed.worries.length > 0;
+    return hasLogs || hasWorries;
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
-  const [state, setState] = useState<AppState>(() => loadState());
+  // Authentication & workspace authorization state
+  const [authPhase, setAuthPhase] = useState<AuthPhase>('loading');
+  const [user, setUser] = useState<User | null>(null);
+  const [userRole, setUserRole] = useState<WorkspaceRole>('unauthorized');
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+
+  // Local migration UI state
+  const [hasLocalDataToMigrate, setHasLocalDataToMigrate] = useState<boolean>(() =>
+    checkHasLocalMigrationData()
+  );
+  const [isMigrating, setIsMigrating] = useState(false);
+  const [migrationMessage, setMigrationMessage] = useState('');
+
+  // App state (backed by Firestore once authenticated & authorized)
+  const [state, setState] = useState<AppState>(() => {
+    const initial = loadState();
+    return { ...initial, logs: [], worries: [] };
+  });
+  const stateRef = useRef<AppState>(state);
+  stateRef.current = state;
+
+  const pendingLogTimersRef = useRef<Map<string, number>>(new Map());
+  const pendingLogsRef = useRef<Map<string, EveningLog>>(new Map());
+
   const [activeTab, setActiveTab] = useState<TabId>('home');
   const [soundSubTab, setSoundSubTab] = useState<'geluiden' | 'spelletjes'>('geluiden');
   const [eveningFlowOpen, setEveningFlowOpen] = useState(false);
@@ -81,23 +164,225 @@ export default function App() {
 
   const isAudioPlaying =
     activeChannels.brown || activeChannels.rain || activeChannels.lullaby;
+  const canWrite = userRole === 'admin' || userRole === 'parent';
 
-  // Persist localStorage whenever state updates
+  // Flush any debounced parent-field log edits before page hide or unmount
+  const flushPendingLogWrites = () => {
+    pendingLogTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    pendingLogTimersRef.current.clear();
+    const toFlush = Array.from(pendingLogsRef.current.values());
+    pendingLogsRef.current.clear();
+    if (canWrite && auth.currentUser) {
+      toFlush.forEach((log) => {
+        void saveEveningLogToCloud(log);
+      });
+    }
+  };
+
+  const scheduleDebouncedLogWrite = (log: EveningLog) => {
+    if (!canWrite) return;
+    pendingLogsRef.current.set(log.date, log);
+    const existingTimer = pendingLogTimersRef.current.get(log.date);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+    }
+    const timerId = window.setTimeout(() => {
+      pendingLogTimersRef.current.delete(log.date);
+      const latest = pendingLogsRef.current.get(log.date);
+      pendingLogsRef.current.delete(log.date);
+      if (latest) {
+        void saveEveningLogToCloud(latest);
+      }
+    }, 1000);
+    pendingLogTimersRef.current.set(log.date, timerId);
+  };
+
+  const pushDailyState = (next: AppState) => {
+    if (!canWrite) return;
+    void saveDailyStateToCloud({
+      currentShift: next.currentShift,
+      activeDate: next.activeDate,
+      currentCardIndex: next.currentCardIndex,
+      completedStepIds: next.completedStepIdsByDate[next.activeDate] ?? [],
+    });
+  };
+
+  const applyAndSync = (
+    updater: (prev: AppState) => AppState,
+    options?: { syncDaily?: boolean; syncLogDate?: string; syncSettings?: boolean; syncPin?: boolean; debounceLog?: boolean }
+  ) => {
+    const prev = stateRef.current;
+    const next = updater(prev);
+    stateRef.current = next;
+    setState(next);
+
+    if (!canWrite) return next;
+
+    if (options?.syncDaily) {
+      pushDailyState(next);
+    }
+    if (options?.syncLogDate) {
+      const targetLog = next.logs.find((l) => l.date === options.syncLogDate);
+      if (targetLog) {
+        if (options.debounceLog) {
+          scheduleDebouncedLogWrite(targetLog);
+        } else {
+          // Cancel any queued debounced write for this date to avoid stale overwrite
+          const queuedTimer = pendingLogTimersRef.current.get(targetLog.date);
+          if (queuedTimer !== undefined) {
+            window.clearTimeout(queuedTimer);
+            pendingLogTimersRef.current.delete(targetLog.date);
+            pendingLogsRef.current.delete(targetLog.date);
+          }
+          void saveEveningLogToCloud(targetLog);
+        }
+      }
+    }
+    if (options?.syncSettings) {
+      void saveSettingsToCloud(next.settings);
+    }
+    if (options?.syncPin) {
+      void saveParentLockToCloud(next.settings.pinCode);
+    }
+    return next;
+  };
+
+  // Monitor Firebase Auth state & resolve workspace membership
   useEffect(() => {
-    saveState(state);
-  }, [state]);
+    let active = true;
+    const unsubAuth = onAuthStateChanged(auth, (firebaseUser) => {
+      void (async () => {
+        if (!active) return;
+        if (!firebaseUser) {
+          setUser(null);
+          setUserRole('unauthorized');
+          setMembers([]);
+          setAuthPhase('signed_out');
+          return;
+        }
+        setAuthPhase('loading');
+        setUser(firebaseUser);
+        try {
+          const role = await resolveUserRole(firebaseUser);
+          if (!active) return;
+          setUserRole(role);
+          if (role === 'unauthorized') {
+            setAuthPhase('unauthorized');
+            return;
+          }
+          if (role === 'admin' || role === 'parent') {
+            await ensureInitialCloudDocs();
+          }
+          if (!active) return;
+          setHasLocalDataToMigrate(checkHasLocalMigrationData());
+          setAuthPhase('ready');
+        } catch (err) {
+          if (!active) return;
+          console.error('Toegangscontrole fout:', err);
+          setAuthError('Aanmelden of controleren van toegang lukte niet. Probeer opnieuw.');
+          setAuthPhase('signed_out');
+        }
+      })();
+    });
+    return () => {
+      active = false;
+      unsubAuth();
+    };
+  }, []);
+
+  // Attach scoped real-time Firestore subscriptions once authorized
+  useEffect(() => {
+    if (authPhase !== 'ready' || userRole === 'unauthorized') return;
+
+    const unsubs: (() => void)[] = [];
+
+    unsubs.push(
+      subscribeLogs((cloudLogs) => {
+        setState((prev) => ({ ...prev, logs: cloudLogs }));
+      })
+    );
+
+    unsubs.push(
+      subscribeSettings((remoteSettings) => {
+        setState((prev) => ({
+          ...prev,
+          settings: {
+            ...prev.settings,
+            ritualSteps: remoteSettings.ritualSteps,
+            chatCards: remoteSettings.chatCards,
+          },
+        }));
+      })
+    );
+
+    if (userRole === 'admin' || userRole === 'parent') {
+      unsubs.push(
+        subscribeParentLock((remotePin) => {
+          setState((prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              pinCode: remotePin,
+            },
+          }));
+        })
+      );
+
+      unsubs.push(
+        subscribeDailyState((remoteDaily) => {
+          const today = getTodayISO(new Date());
+          const isSameDay = remoteDaily.activeDate === today;
+          setState((prev) => ({
+            ...prev,
+            currentShift: remoteDaily.currentShift,
+            activeDate: today,
+            currentCardIndex: isSameDay ? remoteDaily.currentCardIndex : 0,
+            completedStepIdsByDate: isSameDay ? { [today]: remoteDaily.completedStepIds } : {},
+          }));
+        })
+      );
+
+      unsubs.push(
+        subscribeWorries((cloudWorries) => {
+          setState((prev) => ({ ...prev, worries: cloudWorries }));
+        })
+      );
+    }
+
+    if (userRole === 'admin') {
+      unsubs.push(subscribeMembers((cloudMembers) => setMembers(cloudMembers)));
+    }
+
+    return () => {
+      flushPendingLogWrites();
+      unsubs.forEach((fn) => fn());
+    };
+  }, [authPhase, userRole]);
+
+  // Flush debounced writes when switching away from tab
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingLogWrites();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  });
 
   // Auto-reset evening progress when local calendar date rolls over (YYYY-MM-DD, no UTC)
   useEffect(() => {
+    if (authPhase !== 'ready' || !canWrite) return;
     const checkDateRollover = () => {
-      setState((prev) => {
-        const synced = syncStateToLocalDate(prev, new Date());
-        if (synced !== prev) {
-          setFlowResetKey((k) => k + 1);
-          setEveningFlowOpen(false);
-        }
-        return synced;
-      });
+      const prev = stateRef.current;
+      const synced = syncStateToLocalDate(prev, new Date());
+      if (synced !== prev) {
+        stateRef.current = synced;
+        setState(synced);
+        setFlowResetKey((k) => k + 1);
+        setEveningFlowOpen(false);
+        pushDailyState(synced);
+      }
     };
     const intervalId = window.setInterval(checkDateRollover, 60_000);
     const onVisibility = () => {
@@ -110,7 +395,7 @@ export default function App() {
       window.removeEventListener('focus', checkDateRollover);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [authPhase, canWrite]);
 
   // Always bring step counter into view when opening the card flow
   useEffect(() => {
@@ -142,6 +427,115 @@ export default function App() {
     };
   }, []);
 
+  const handleSignIn = async () => {
+    setAuthError('');
+    setAuthBusy(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('popup-closed-by-user')) {
+        setAuthError('Het inlogvenster werd gesloten. Probeer het gerust opnieuw.');
+      } else if (msg.includes('popup-blocked')) {
+        setAuthError('Je browser blokkeerde het inlogvenster. Sta pop-ups toe voor deze app.');
+      } else {
+        setAuthError('Inloggen met Google lukte niet. Controleer je verbinding en probeer opnieuw.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    flushPendingLogWrites();
+    sleepAudio.stopAll();
+    setActiveChannels({ brown: false, rain: false, lullaby: false });
+    setEveningFlowOpen(false);
+    setPanicOpen(false);
+    setDimmerOpen(false);
+    setActiveTab('home');
+    await signOut(auth);
+  };
+
+  const handleMigrateLocalData = async () => {
+    if (!canWrite) return;
+    setIsMigrating(true);
+    setMigrationMessage('');
+    try {
+      const localState = loadState(new Date());
+      const result = await migrateLocalDataToCloud(localState, stateRef.current.logs, stateRef.current.worries);
+      // Save latest migrated state reference cleanly and clear local session key so prompt disappears
+      saveState(stateRef.current);
+      try {
+        window.localStorage.removeItem(STORAGE_KEY);
+        window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      setHasLocalDataToMigrate(false);
+      setMigrationMessage(
+        `Overgezet naar de cloud (${result.logsUploaded} ${result.logsUploaded === 1 ? 'avond' : 'avonden'}, ${result.worriesUploaded} piekers).`
+      );
+      window.setTimeout(() => setMigrationMessage(''), 5000);
+    } catch (err) {
+      console.error('Migratiefout:', err);
+      setMigrationMessage('Overzetten is niet gelukt. Controleer je verbinding en probeer opnieuw.');
+    } finally {
+      setIsMigrating(false);
+    }
+  };
+
+  if (authPhase !== 'ready') {
+    return (
+      <AuthGate
+        mode={authPhase === 'loading' ? 'loading' : authPhase === 'unauthorized' ? 'unauthorized' : 'signed_out'}
+        userEmail={user?.email}
+        errorMessage={authError}
+        isBusy={authBusy}
+        onSignIn={() => void handleSignIn()}
+        onSignOut={() => void handleSignOut()}
+      />
+    );
+  }
+
+  // Dedicated read-only view for invited therapist accounts
+  if (userRole === 'therapist') {
+    return (
+      <div className="relative min-h-screen bg-[#1F1B2E] text-[#EFE6DF]">
+        <StarfieldBackground />
+        <header className="no-print sticky top-0 z-30 border-b border-[#C8B6E2]/14 bg-[#1F1B2E]/90 backdrop-blur-md">
+          <div className="mx-auto flex h-[56px] max-w-6xl items-center justify-between gap-4 px-4 md:h-[64px] md:px-6">
+            <span className="text-base font-bold tracking-tight text-[#EFE6DF] md:text-lg">
+              Amy&apos;s Droomwolkje
+            </span>
+            <span className="rounded-xl border border-[#C8B6E2]/25 bg-[#29233C] px-3 py-1 text-xs font-medium text-[#C8B6E2]">
+              Therapeut · Alleen lezen
+            </span>
+          </div>
+        </header>
+        <main className="relative z-10 mx-auto max-w-6xl px-4 pt-6 pb-12 md:px-6">
+          <ParentView
+            state={state}
+            userEmail={user?.email}
+            userRole={userRole}
+            onSignOut={() => void handleSignOut()}
+            onUpdateParentFields={() => {}}
+            onAddRitualStep={() => {}}
+            onUpdateRitualStep={() => {}}
+            onDeleteRitualStep={() => {}}
+            onMoveRitualStep={() => {}}
+            onAddChatCard={() => {}}
+            onDeleteChatCard={() => {}}
+            onChangePin={() => {}}
+            onClearWorries={() => {}}
+            onResetToday={() => {}}
+            onFullReset={() => {}}
+          />
+        </main>
+      </div>
+    );
+  }
+
   const visibleSteps = getVisibleRitualSteps(state.settings.ritualSteps, state.currentShift);
   const completedIds = state.completedStepIdsByDate[state.activeDate] ?? [];
   const completedCount = visibleSteps.filter((s) => completedIds.includes(s.id)).length;
@@ -152,7 +546,11 @@ export default function App() {
     Object.keys(todayLog?.stepFeelings ?? {}).length > 0;
 
   const handleConfirmNewEvening = () => {
-    setState((prev) => resetTodayEvening(prev, new Date()));
+    const today = stateRef.current.activeDate;
+    applyAndSync((prev) => resetTodayEvening(prev, new Date()), {
+      syncDaily: true,
+      syncLogDate: today,
+    });
     setFlowResetKey((k) => k + 1);
     setConfirmNewEveningOpen(false);
     setEveningFlowOpen(false);
@@ -160,24 +558,35 @@ export default function App() {
   };
 
   const handleResetTodayParent = () => {
-    setState((prev) => resetTodayAll(prev, new Date()));
+    const today = stateRef.current.activeDate;
+    const worriesToday = stateRef.current.worries.filter((w) => w.createdAt.startsWith(today));
+    applyAndSync((prev) => resetTodayAll(prev, new Date()), { syncDaily: true });
+    void deleteEveningLogFromCloud(today);
+    worriesToday.forEach((w) => void deleteWorryFromCloud(w.id));
     setFlowResetKey((k) => k + 1);
     setEveningFlowOpen(false);
   };
 
   const handleFullResetParent = () => {
-    setState((prev) => fullResetPreserveSettings(prev, new Date()));
+    flushPendingLogWrites();
+    const logsToDelete = stateRef.current.logs.slice();
+    const worriesToDelete = stateRef.current.worries.slice();
+    applyAndSync((prev) => fullResetPreserveSettings(prev, new Date()), { syncDaily: true });
+    void deleteAllLogsInCloud(logsToDelete);
+    void clearAllWorriesInCloud(worriesToDelete);
     setFlowResetKey((k) => k + 1);
     setEveningFlowOpen(false);
   };
 
   const handleOpenPanic = () => {
-    setState((prev) => recordPanicPress(prev));
+    const today = stateRef.current.activeDate;
+    applyAndSync((prev) => recordPanicPress(prev), { syncLogDate: today });
     setPanicOpen(true);
   };
 
   const handleSelectPanicTool = (tool: PanicToolId) => {
-    setState((prev) => recordPanicToolUse(prev, tool));
+    const today = stateRef.current.activeDate;
+    applyAndSync((prev) => recordPanicToolUse(prev, tool), { syncLogDate: today });
   };
 
   const handleLogActivity = (
@@ -185,7 +594,10 @@ export default function App() {
     durationSeconds: number,
     startedAtISO: string
   ) => {
-    setState((prev) => recordActivitySession(prev, kind, durationSeconds, startedAtISO));
+    const today = stateRef.current.activeDate;
+    applyAndSync((prev) => recordActivitySession(prev, kind, durationSeconds, startedAtISO), {
+      syncLogDate: today,
+    });
   };
 
   const handleSaveCheckIn = (
@@ -193,7 +605,10 @@ export default function App() {
     feelings: FeelingId[],
     bodySignals: BodySignalId[]
   ) => {
-    setState((prev) => recordCheckIn(prev, stressScore, feelings, bodySignals));
+    const today = stateRef.current.activeDate;
+    applyAndSync((prev) => recordCheckIn(prev, stressScore, feelings, bodySignals), {
+      syncLogDate: today,
+    });
   };
 
   const handleToggleChannel = (channel: SoundChannelId) => {
@@ -239,10 +654,7 @@ export default function App() {
             Amy&apos;s Droomwolkje
           </button>
 
-          <nav
-            aria-label="Hoofdnavigatie"
-            className="hidden items-center gap-6 md:flex"
-          >
+          <nav aria-label="Hoofdnavigatie" className="hidden items-center gap-6 md:flex">
             {NAV_ITEMS.map((item) => {
               const active = !eveningFlowOpen && activeTab === item.id;
               return (
@@ -286,9 +698,15 @@ export default function App() {
             completedIds={completedIds}
             initialCardIndex={state.currentCardIndex}
             initialStepFeelings={todayLog?.stepFeelings ?? {}}
-            onCardIndexChange={(idx) => setState((prev) => setCurrentCardIndex(prev, idx))}
+            onCardIndexChange={(idx) =>
+              applyAndSync((prev) => setCurrentCardIndex(prev, idx), { syncDaily: true })
+            }
             onSaveStepFeelings={(stepId, selectedFeelings) => {
-              setState((prev) => recordRitualStepFeelings(prev, stepId, selectedFeelings));
+              const today = stateRef.current.activeDate;
+              applyAndSync((prev) => recordRitualStepFeelings(prev, stepId, selectedFeelings), {
+                syncDaily: true,
+                syncLogDate: today,
+              });
             }}
             onSaveCheckIn={handleSaveCheckIn}
             onRequestNewEvening={() => setConfirmNewEveningOpen(true)}
@@ -303,7 +721,13 @@ export default function App() {
             {activeTab === 'home' && (
               <HomeView
                 shift={state.currentShift}
-                onShiftChange={(shift) => setState((prev) => setShiftMode(prev, shift))}
+                onShiftChange={(shift) => {
+                  const today = stateRef.current.activeDate;
+                  applyAndSync((prev) => setShiftMode(prev, shift), {
+                    syncDaily: true,
+                    syncLogDate: today,
+                  });
+                }}
                 completedCount={completedCount}
                 totalSteps={visibleSteps.length}
                 hasEveningProgress={hasEveningProgress}
@@ -328,58 +752,112 @@ export default function App() {
               <RitualView
                 steps={visibleSteps}
                 completedIds={completedIds}
-                onToggleStep={(stepId) => setState((prev) => toggleRitualStep(prev, stepId))}
+                onToggleStep={(stepId) => {
+                  const today = stateRef.current.activeDate;
+                  applyAndSync((prev) => toggleRitualStep(prev, stepId), {
+                    syncDaily: true,
+                    syncLogDate: today,
+                  });
+                }}
                 onStartEvening={() => setEveningFlowOpen(true)}
                 onRequestNewEvening={() => setConfirmNewEveningOpen(true)}
                 worries={state.worries}
-                onAddWorry={(text, icon) => setState((prev) => addWorry(prev, text, icon))}
-                onReleaseWorry={(worryId) => setState((prev) => releaseWorry(prev, worryId))}
+                onAddWorry={(text, icon) => {
+                  const today = stateRef.current.activeDate;
+                  const next = applyAndSync((prev) => addWorry(prev, text, icon), {
+                    syncLogDate: today,
+                  });
+                  const newest = next.worries[0];
+                  if (newest) void saveWorryToCloud(newest);
+                }}
+                onReleaseWorry={(worryId) => {
+                  applyAndSync((prev) => releaseWorry(prev, worryId));
+                  void deleteWorryFromCloud(worryId);
+                }}
               />
             )}
 
-        {activeTab === 'checkin' && (
-          <CheckInView
-            onSaveCheckIn={handleSaveCheckIn}
-            onOpenPanic={handleOpenPanic}
-          />
-        )}
+            {activeTab === 'checkin' && (
+              <CheckInView
+                onSaveCheckIn={handleSaveCheckIn}
+                onOpenPanic={handleOpenPanic}
+              />
+            )}
 
-        {activeTab === 'geluiden' && (
-          <SoundView
-            key={soundSubTab}
-            defaultSubTab={soundSubTab}
-            chatCards={state.settings.chatCards}
-            onLogActivity={handleLogActivity}
-            activeChannels={activeChannels}
-            volumes={volumes}
-            timerMinutes={timerMinutes}
-            remainingSeconds={remainingSeconds}
-            onToggleChannel={handleToggleChannel}
-            onVolumeChange={handleVolumeChange}
-            onSelectTimer={handleSelectTimer}
-            onStopAll={handleStopAllAudio}
-            onEnableDimmer={() => setDimmerOpen(true)}
-          />
-        )}
+            {activeTab === 'geluiden' && (
+              <SoundView
+                key={soundSubTab}
+                defaultSubTab={soundSubTab}
+                chatCards={state.settings.chatCards}
+                onLogActivity={handleLogActivity}
+                activeChannels={activeChannels}
+                volumes={volumes}
+                timerMinutes={timerMinutes}
+                remainingSeconds={remainingSeconds}
+                onToggleChannel={handleToggleChannel}
+                onVolumeChange={handleVolumeChange}
+                onSelectTimer={handleSelectTimer}
+                onStopAll={handleStopAllAudio}
+                onEnableDimmer={() => setDimmerOpen(true)}
+              />
+            )}
 
             {activeTab === 'ouders' && (
               <ParentView
                 state={state}
-                onUpdateParentFields={(date, patch) =>
-                  setState((prev) => updateParentFields(prev, date, patch))
-                }
+                userEmail={user?.email}
+                userRole={userRole}
+                members={members}
+                onSignOut={() => void handleSignOut()}
+                onAddMember={async (email, displayName, role) => {
+                  await upsertMemberInCloud(email, displayName, role);
+                }}
+                onUpdateMemberRole={async (email, role: InvitableRole) => {
+                  await updateMemberRoleInCloud(email, role);
+                }}
+                onDeleteMember={async (email) => {
+                  await deleteMemberFromCloud(email);
+                }}
+                hasLocalDataToMigrate={hasLocalDataToMigrate}
+                onMigrateLocalData={handleMigrateLocalData}
+                isMigrating={isMigrating}
+                migrationMessage={migrationMessage}
+                onUpdateParentFields={(date, patch) => {
+                  const isTextField =
+                    'parentNote' in patch || 'estimatedSleepTime' in patch;
+                  applyAndSync((prev) => updateParentFields(prev, date, patch), {
+                    syncLogDate: date,
+                    debounceLog: isTextField,
+                  });
+                }}
                 onAddRitualStep={(label, hint) =>
-                  setState((prev) => addRitualStep(prev, label, hint))
+                  applyAndSync((prev) => addRitualStep(prev, label, hint), { syncSettings: true })
                 }
                 onUpdateRitualStep={(id, label, hint) =>
-                  setState((prev) => updateRitualStep(prev, id, label, hint))
+                  applyAndSync((prev) => updateRitualStep(prev, id, label, hint), {
+                    syncSettings: true,
+                  })
                 }
-                onDeleteRitualStep={(id) => setState((prev) => deleteRitualStep(prev, id))}
-                onMoveRitualStep={(id, dir) => setState((prev) => moveRitualStep(prev, id, dir))}
-                onAddChatCard={(prompt) => setState((prev) => addChatCard(prev, prompt))}
-                onDeleteChatCard={(id) => setState((prev) => deleteChatCard(prev, id))}
-                onChangePin={(pin) => setState((prev) => updatePinCode(prev, pin))}
-                onClearWorries={() => setState((prev) => clearAllWorries(prev))}
+                onDeleteRitualStep={(id) =>
+                  applyAndSync((prev) => deleteRitualStep(prev, id), { syncSettings: true })
+                }
+                onMoveRitualStep={(id, dir) =>
+                  applyAndSync((prev) => moveRitualStep(prev, id, dir), { syncSettings: true })
+                }
+                onAddChatCard={(prompt) =>
+                  applyAndSync((prev) => addChatCard(prev, prompt), { syncSettings: true })
+                }
+                onDeleteChatCard={(id) =>
+                  applyAndSync((prev) => deleteChatCard(prev, id), { syncSettings: true })
+                }
+                onChangePin={(pin) =>
+                  applyAndSync((prev) => updatePinCode(prev, pin), { syncPin: true })
+                }
+                onClearWorries={() => {
+                  const existing = stateRef.current.worries.slice();
+                  applyAndSync((prev) => clearAllWorries(prev));
+                  void clearAllWorriesInCloud(existing);
+                }}
                 onResetToday={handleResetTodayParent}
                 onFullReset={handleFullResetParent}
               />
@@ -388,7 +866,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Tab Bar (combined with compact top bar <= 15% of 844px height) */}
+      {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Mobiele navigatie"
         className="no-print fixed right-0 bottom-0 left-0 z-30 border-t border-[#C8B6E2]/16 bg-[#1F1B2E]/95 backdrop-blur-md pb-safe md:hidden"
@@ -442,10 +920,7 @@ export default function App() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#120E1D]/88 p-4 backdrop-blur-sm"
         >
           <div className="w-full max-w-md rounded-3xl border border-[#C8B6E2]/25 bg-[#29233C] p-6 shadow-2xl">
-            <h2
-              id="confirm-new-evening-title"
-              className="text-xl font-bold text-[#EFE6DF]"
-            >
+            <h2 id="confirm-new-evening-title" className="text-xl font-bold text-[#EFE6DF]">
               Nieuwe avond starten?
             </h2>
             <p className="mt-2.5 text-sm leading-relaxed text-[#CEC3D7]">

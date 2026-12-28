@@ -1,0 +1,152 @@
+{
+  "entities": {
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Private family workspace metadata for Amy's Droomwolkje.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "ownerEmail", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Authorized person invited to access the private workspace.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["parent", "therapist"] },
+        "addedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "addedByUid", "createdAt", "updatedAt"]
+    },
+    "WorkspaceSettings": {
+      "title": "WorkspaceSettings",
+      "description": "Shared evening ritual steps and whisper chat cards.",
+      "type": "object",
+      "properties": {
+        "ritualSteps": { "type": "array" },
+        "chatCards": { "type": "array" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ritualSteps", "chatCards", "updatedByUid", "updatedAt"]
+    },
+    "ParentLock": {
+      "title": "ParentLock",
+      "description": "Child-proofing 4-digit PIN code for the parent area inside the app.",
+      "type": "object",
+      "properties": {
+        "pinCode": { "type": "string", "pattern": "^[0-9]{4}$", "minLength": 4, "maxLength": 4 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pinCode", "updatedByUid", "updatedAt"]
+    },
+    "DailyState": {
+      "title": "DailyState",
+      "description": "Active evening progress synced between authorized family devices.",
+      "type": "object",
+      "properties": {
+        "currentShift": { "type": "string", "enum": ["mama", "papa"] },
+        "activeDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "currentCardIndex": { "type": "number" },
+        "completedStepIds": { "type": "array" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["currentShift", "activeDate", "currentCardIndex", "completedStepIds", "updatedByUid", "updatedAt"]
+    },
+    "EveningLog": {
+      "title": "EveningLog",
+      "description": "Automated evening log and parent sleep observations for one local date.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "lastUpdatedAt": { "type": "string", "maxLength": 40 },
+        "shiftMode": { "type": "string", "enum": ["mama", "papa"] },
+        "ritualCompletedIds": { "type": "array" },
+        "stepFeelings": { "type": "object" },
+        "checkIns": { "type": "array" },
+        "panicCount": { "type": "number" },
+        "panicEvents": { "type": "array" },
+        "toolsUsed": { "type": "array" },
+        "activityLogs": { "type": "array" },
+        "worryCount": { "type": "number" },
+        "estimatedSleepTime": { "type": "string", "maxLength": 60 },
+        "wakeCount": { "type": "number" },
+        "morningMood": { "type": "string", "enum": ["uitgerust", "rustig", "moe", "gespannen", "verdrietig"] },
+        "parentNote": { "type": "string", "maxLength": 3000 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "date",
+        "lastUpdatedAt",
+        "shiftMode",
+        "ritualCompletedIds",
+        "checkIns",
+        "panicCount",
+        "panicEvents",
+        "toolsUsed",
+        "worryCount",
+        "parentNote",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "WorryItem": {
+      "title": "WorryItem",
+      "description": "A locked worry note placed inside Amy's Piekerdoosje.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "icon": { "type": "string", "enum": ["wolkje", "hartje", "ster", "maan", "druppel"] },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "locked": { "type": "boolean" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "serverCreatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "text", "icon", "createdAt", "locked", "ownerUid", "serverCreatedAt"]
+    }
+  },
+  "firestore": {
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Single private family workspace root document."
+    },
+    "/workspaces/{workspaceId}/members/{memberEmail}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Allowlist of invited Google emails and their roles (parent or therapist). Only admin can list or modify."
+    },
+    "/workspaces/{workspaceId}/config/settings": {
+      "schema": { "$ref": "#/entities/WorkspaceSettings" },
+      "description": "Shared ritual steps and whisper chat cards."
+    },
+    "/workspaces/{workspaceId}/config/parentLock": {
+      "schema": { "$ref": "#/entities/ParentLock" },
+      "description": "Child-proofing 4-digit parent PIN code, isolated from therapist read access."
+    },
+    "/workspaces/{workspaceId}/state/current": {
+      "schema": { "$ref": "#/entities/DailyState" },
+      "description": "Live evening ritual state synced across parent/tablet devices."
+    },
+    "/workspaces/{workspaceId}/logs/{logDate}": {
+      "schema": { "$ref": "#/entities/EveningLog" },
+      "description": "One evening log document per local YYYY-MM-DD date."
+    },
+    "/workspaces/{workspaceId}/worries/{worryId}": {
+      "schema": { "$ref": "#/entities/WorryItem" },
+      "description": "Private worry items stored in Amy's Piekerdoosje."
+    }
+  }
+}

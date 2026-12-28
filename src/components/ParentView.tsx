@@ -7,13 +7,18 @@ import {
   Download,
   FileText,
   Lock,
+  LogOut,
   Minus,
   Pencil,
   Plus,
   Printer,
   RotateCcw,
+  ShieldCheck,
   Trash2,
   Unlock,
+  UploadCloud,
+  UserPlus,
+  Users,
 } from 'lucide-react';
 import {
   ACTIVITY_LABELS,
@@ -22,6 +27,7 @@ import {
   MORNING_MOOD_OPTIONS,
   PANIC_TOOL_LABELS,
 } from '../data/defaults';
+import { ADMIN_EMAIL, InvitableRole, WorkspaceMember, WorkspaceRole } from '../lib/firebase';
 import { AppState, EveningLog, MorningMoodId } from '../types';
 import {
   PdfPeriodId,
@@ -54,6 +60,18 @@ interface ParentViewProps {
   onClearWorries: () => void;
   onResetToday: () => void;
   onFullReset: () => void;
+  // Cloud & Access control props
+  userEmail?: string | null;
+  userRole?: WorkspaceRole;
+  members?: WorkspaceMember[];
+  onSignOut?: () => void;
+  onAddMember?: (email: string, displayName: string, role: InvitableRole) => Promise<void>;
+  onUpdateMemberRole?: (email: string, role: InvitableRole) => Promise<void>;
+  onDeleteMember?: (email: string) => Promise<void>;
+  hasLocalDataToMigrate?: boolean;
+  onMigrateLocalData?: () => Promise<void>;
+  isMigrating?: boolean;
+  migrationMessage?: string;
 }
 
 function StressTrendChart({ logs }: { logs: EveningLog[] }) {
@@ -195,11 +213,32 @@ export function ParentView({
   onClearWorries,
   onResetToday,
   onFullReset,
+  userEmail,
+  userRole = 'parent',
+  members = [],
+  onSignOut,
+  onAddMember,
+  onUpdateMemberRole,
+  onDeleteMember,
+  hasLocalDataToMigrate = false,
+  onMigrateLocalData,
+  isMigrating = false,
+  migrationMessage = '',
 }: ParentViewProps) {
-  const [unlocked, setUnlocked] = useState(false);
+  const isTherapist = userRole === 'therapist';
+  const isAdmin = userRole === 'admin';
+  const [unlocked, setUnlocked] = useState(isTherapist);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [activeTab, setActiveTab] = useState<'logboek' | 'instellingen'>('logboek');
+
+  // Access management state (admin only)
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberName, setMemberName] = useState('');
+  const [memberRole, setMemberRole] = useState<InvitableRole>('parent');
+  const [memberBusy, setMemberBusy] = useState(false);
+  const [memberError, setMemberError] = useState('');
+  const [memberSuccess, setMemberSuccess] = useState('');
 
   // Calendar & PDF selection
   const initialDateParts = state.activeDate.split('-').map(Number);
@@ -234,6 +273,10 @@ export function ParentView({
   );
   const bodyMap = useMemo(
     () => new Map(BODY_SIGNAL_OPTIONS.map((o) => [o.id, o.label])),
+    []
+  );
+  const morningMoodMap = useMemo(
+    () => new Map(MORNING_MOOD_OPTIONS.map((o) => [o.id, o.label])),
     []
   );
   const stepLabelMap = useMemo(
@@ -415,130 +458,155 @@ export function ParentView({
         )}
 
         {/* Extra parent sleep fields */}
-        <div className="mt-4 grid grid-cols-1 gap-4 border-t border-[#C8B6E2]/12 pt-4 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor={`${idPrefix}-sleep-${log.date}`}
-              className="print-muted mb-1.5 block text-xs font-medium text-[#A99BB7]"
-            >
-              Geschatte inslaaptijd
-            </label>
-            <input
-              id={`${idPrefix}-sleep-${log.date}`}
-              type="text"
-              value={log.estimatedSleepTime ?? ''}
-              onChange={(e) =>
-                onUpdateParentFields(log.date, { estimatedSleepTime: e.target.value })
-              }
-              placeholder="Bijv. 25 min of 21:15"
-              className="print-surface w-full rounded-xl border border-[#C8B6E2]/16 bg-[#1F1B2E] px-3 py-2 text-sm text-[#EFE6DF] placeholder-[#7C6F8C] focus:border-[#E8B4BC]/50"
-            />
-            <div className="no-print mt-1.5 flex flex-wrap gap-1.5">
-              {SLEEP_TIME_PRESETS.map((preset) => {
-                const active = log.estimatedSleepTime === preset;
-                return (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => onUpdateParentFields(log.date, { estimatedSleepTime: preset })}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                      active
-                        ? 'bg-[#E8B4BC]/85 text-[#1F1B2E]'
-                        : 'bg-[#1F1B2E] text-[#CEC3D7] hover:bg-[#332C4A]'
-                    }`}
-                  >
-                    {preset}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <p className="print-muted mb-1.5 block text-xs font-medium text-[#A99BB7]">
-              Aantal keer wakker / geroepen
+        {isTherapist ? (
+          <div className="mt-4 grid grid-cols-1 gap-2 border-t border-[#C8B6E2]/12 pt-4 text-sm text-[#CEC3D7] sm:grid-cols-3">
+            <p>
+              <strong className="print-text-dark text-[#EFE6DF]">Inslaaptijd:</strong>{' '}
+              {log.estimatedSleepTime || '—'}
             </p>
-            <div className="inline-flex items-center gap-2 rounded-xl border border-[#C8B6E2]/16 bg-[#1F1B2E] p-1">
-              <button
-                type="button"
-                aria-label="Minder keer wakker"
-                onClick={() =>
-                  onUpdateParentFields(log.date, {
-                    wakeCount: Math.max(0, currentWakes - 1),
-                  })
-                }
-                className="no-print flex h-8 w-8 items-center justify-center rounded-lg text-[#CEC3D7] hover:bg-[#332C4A]"
-              >
-                <Minus className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <span className="min-w-[3rem] text-center text-sm font-bold text-[#EFE6DF] tabular-nums">
-                {typeof log.wakeCount === 'number' ? `${log.wakeCount}x` : '—'}
-              </span>
-              <button
-                type="button"
-                aria-label="Vaker wakker"
-                onClick={() =>
-                  onUpdateParentFields(log.date, { wakeCount: currentWakes + 1 })
-                }
-                className="no-print flex h-8 w-8 items-center justify-center rounded-lg text-[#CEC3D7] hover:bg-[#332C4A]"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
+            <p className="tabular-nums">
+              <strong className="print-text-dark text-[#EFE6DF]">Wakker / geroepen:</strong>{' '}
+              {typeof log.wakeCount === 'number' ? `${log.wakeCount}x` : '—'}
+            </p>
+            <p>
+              <strong className="print-text-dark text-[#EFE6DF]">Ochtendgevoel:</strong>{' '}
+              {log.morningMood ? (morningMoodMap.get(log.morningMood) ?? log.morningMood) : '—'}
+            </p>
+            {log.parentNote && (
+              <p className="sm:col-span-3">
+                <strong className="print-text-dark text-[#EFE6DF]">Notitie ouders:</strong>{' '}
+                {log.parentNote}
+              </p>
+            )}
           </div>
-        </div>
-
-        {/* Morning mood */}
-        <div className="mt-4">
-          <p className="print-muted mb-1.5 text-xs font-medium text-[#A99BB7]">Ochtendgevoel</p>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kies ochtendgevoel">
-            {MORNING_MOOD_OPTIONS.map((opt) => {
-              const active = log.morningMood === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() =>
-                    onUpdateParentFields(log.date, {
-                      morningMood: active ? undefined : (opt.id as MorningMoodId),
-                    })
-                  }
-                  className={`min-h-[34px] rounded-xl border px-3 py-1 text-xs font-semibold transition ${
-                    active
-                      ? 'border-[#EFE6DF]/70 bg-[#3C3355] text-[#EFE6DF]'
-                      : 'border-[#C8B6E2]/16 bg-[#1F1B2E] text-[#CEC3D7] hover:bg-[#332C4A]'
-                  }`}
+        ) : (
+          <>
+            <div className="mt-4 grid grid-cols-1 gap-4 border-t border-[#C8B6E2]/12 pt-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor={`${idPrefix}-sleep-${log.date}`}
+                  className="print-muted mb-1.5 block text-xs font-medium text-[#A99BB7]"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="mr-1.5 inline-block h-2 w-2 rounded-full"
-                    style={{ backgroundColor: opt.color }}
-                  />
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                  Geschatte inslaaptijd
+                </label>
+                <input
+                  id={`${idPrefix}-sleep-${log.date}`}
+                  type="text"
+                  value={log.estimatedSleepTime ?? ''}
+                  onChange={(e) =>
+                    onUpdateParentFields(log.date, { estimatedSleepTime: e.target.value })
+                  }
+                  placeholder="Bijv. 25 min of 21:15"
+                  className="print-surface w-full rounded-xl border border-[#C8B6E2]/16 bg-[#1F1B2E] px-3 py-2 text-sm text-[#EFE6DF] placeholder-[#7C6F8C] focus:border-[#E8B4BC]/50"
+                />
+                <div className="no-print mt-1.5 flex flex-wrap gap-1.5">
+                  {SLEEP_TIME_PRESETS.map((preset) => {
+                    const active = log.estimatedSleepTime === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => onUpdateParentFields(log.date, { estimatedSleepTime: preset })}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                          active
+                            ? 'bg-[#E8B4BC]/85 text-[#1F1B2E]'
+                            : 'bg-[#1F1B2E] text-[#CEC3D7] hover:bg-[#332C4A]'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-        {/* Free parent note */}
-        <div className="mt-4">
-          <label
-            htmlFor={`${idPrefix}-note-${log.date}`}
-            className="print-muted mb-1 block text-xs font-medium text-[#A99BB7]"
-          >
-            Vrije oudernotitie
-          </label>
-          <textarea
-            id={`${idPrefix}-note-${log.date}`}
-            rows={2}
-            value={log.parentNote}
-            onChange={(e) => onUpdateParentFields(log.date, { parentNote: e.target.value })}
-            placeholder="Bijv. Afscheid om 20:15 ging goed, fluisterkaartjes hielpen..."
-            className="print-surface w-full rounded-2xl border border-[#C8B6E2]/16 bg-[#1F1B2E] px-3.5 py-2.5 text-sm text-[#EFE6DF] placeholder-[#7C6F8C] focus:border-[#E8B4BC]/50"
-          />
-        </div>
+              <div>
+                <p className="print-muted mb-1.5 block text-xs font-medium text-[#A99BB7]">
+                  Aantal keer wakker / geroepen
+                </p>
+                <div className="inline-flex items-center gap-2 rounded-xl border border-[#C8B6E2]/16 bg-[#1F1B2E] p-1">
+                  <button
+                    type="button"
+                    aria-label="Minder keer wakker"
+                    onClick={() =>
+                      onUpdateParentFields(log.date, {
+                        wakeCount: Math.max(0, currentWakes - 1),
+                      })
+                    }
+                    className="no-print flex h-8 w-8 items-center justify-center rounded-lg text-[#CEC3D7] hover:bg-[#332C4A]"
+                  >
+                    <Minus className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <span className="min-w-[3rem] text-center text-sm font-bold text-[#EFE6DF] tabular-nums">
+                    {typeof log.wakeCount === 'number' ? `${log.wakeCount}x` : '—'}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Vaker wakker"
+                    onClick={() =>
+                      onUpdateParentFields(log.date, { wakeCount: currentWakes + 1 })
+                    }
+                    className="no-print flex h-8 w-8 items-center justify-center rounded-lg text-[#CEC3D7] hover:bg-[#332C4A]"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Morning mood */}
+            <div className="mt-4">
+              <p className="print-muted mb-1.5 text-xs font-medium text-[#A99BB7]">Ochtendgevoel</p>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kies ochtendgevoel">
+                {MORNING_MOOD_OPTIONS.map((opt) => {
+                  const active = log.morningMood === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        onUpdateParentFields(log.date, {
+                          morningMood: active ? undefined : (opt.id as MorningMoodId),
+                        })
+                      }
+                      className={`min-h-[34px] rounded-xl border px-3 py-1 text-xs font-semibold transition ${
+                        active
+                          ? 'border-[#EFE6DF]/70 bg-[#3C3355] text-[#EFE6DF]'
+                          : 'border-[#C8B6E2]/16 bg-[#1F1B2E] text-[#CEC3D7] hover:bg-[#332C4A]'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="mr-1.5 inline-block h-2 w-2 rounded-full"
+                        style={{ backgroundColor: opt.color }}
+                      />
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Free parent note */}
+            <div className="mt-4">
+              <label
+                htmlFor={`${idPrefix}-note-${log.date}`}
+                className="print-muted mb-1 block text-xs font-medium text-[#A99BB7]"
+              >
+                Vrije oudernotitie
+              </label>
+              <textarea
+                id={`${idPrefix}-note-${log.date}`}
+                rows={2}
+                value={log.parentNote}
+                onChange={(e) => onUpdateParentFields(log.date, { parentNote: e.target.value })}
+                placeholder="Bijv. Afscheid om 20:15 ging goed, fluisterkaartjes hielpen..."
+                className="print-surface w-full rounded-2xl border border-[#C8B6E2]/16 bg-[#1F1B2E] px-3.5 py-2.5 text-sm text-[#EFE6DF] placeholder-[#7C6F8C] focus:border-[#E8B4BC]/50"
+              />
+            </div>
+          </>
+        )}
       </article>
     );
   };
@@ -575,7 +643,25 @@ export function ParentView({
     setPinMessage('De nieuwe pincode is opgeslagen.');
   };
 
-  if (!unlocked) {
+  const handleAddMemberSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddMember) return;
+    setMemberError('');
+    setMemberSuccess('');
+    setMemberBusy(true);
+    try {
+      await onAddMember(memberEmail, memberName, memberRole);
+      setMemberSuccess(`Toegang verleend aan ${memberEmail.trim().toLowerCase()}.`);
+      setMemberEmail('');
+      setMemberName('');
+    } catch (err) {
+      setMemberError(err instanceof Error ? err.message : 'Toevoegen is niet gelukt.');
+    } finally {
+      setMemberBusy(false);
+    }
+  };
+
+  if (!unlocked && !isTherapist) {
     return (
       <div className="mx-auto max-w-md py-6">
         <section className="rounded-3xl border border-[#C8B6E2]/20 bg-[#29233C]/95 p-6 text-center sm:p-8">
@@ -632,49 +718,103 @@ export function ParentView({
       {/* Header & Tabs */}
       <div className="no-print flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-[#EFE6DF]">Oudergedeelte</h1>
+          <h1 className="text-2xl font-bold text-[#EFE6DF]">
+            {isTherapist ? 'Therapeut-overzicht' : 'Oudergedeelte'}
+          </h1>
           <p className="mt-0.5 text-sm text-[#CEC3D7]">
-            Automatisch logboek, rapport voor de therapeut en instellingen voor Amy.
+            {isTherapist
+              ? `Meekijk-toegang (alleen lezen) · ${userEmail ?? ''}`
+              : 'Gedeeld logboek, rapport voor de therapeut en instellingen voor Amy.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-2xl bg-[#1F1B2E] p-1">
+          {!isTherapist && (
+            <div className="flex rounded-2xl bg-[#1F1B2E] p-1">
+              <button
+                type="button"
+                onClick={() => setActiveTab('logboek')}
+                className={`min-h-[40px] rounded-xl px-4 py-2 text-sm font-semibold transition whitespace-nowrap ${
+                  activeTab === 'logboek'
+                    ? 'bg-[#332C4A] text-[#EFE6DF]'
+                    : 'text-[#A99BB7] hover:text-[#EFE6DF]'
+                }`}
+              >
+                Logboek &amp; Grafiek
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('instellingen')}
+                className={`min-h-[40px] rounded-xl px-4 py-2 text-sm font-semibold transition whitespace-nowrap ${
+                  activeTab === 'instellingen'
+                    ? 'bg-[#332C4A] text-[#EFE6DF]'
+                    : 'text-[#A99BB7] hover:text-[#EFE6DF]'
+                }`}
+              >
+                Instellingen
+              </button>
+            </div>
+          )}
+          {!isTherapist && (
             <button
               type="button"
-              onClick={() => setActiveTab('logboek')}
-              className={`min-h-[40px] rounded-xl px-4 py-2 text-sm font-semibold transition whitespace-nowrap ${
-                activeTab === 'logboek'
-                  ? 'bg-[#332C4A] text-[#EFE6DF]'
-                  : 'text-[#A99BB7] hover:text-[#EFE6DF]'
-              }`}
+              onClick={() => setUnlocked(false)}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[#C8B6E2]/22 bg-[#29233C] px-3.5 py-2 text-sm font-medium text-[#CEC3D7] hover:bg-[#332C4A]"
             >
-              Logboek &amp; Grafiek
+              <Lock className="h-4 w-4" aria-hidden="true" />
+              Vergrendel
             </button>
+          )}
+          {onSignOut && (
             <button
               type="button"
-              onClick={() => setActiveTab('instellingen')}
-              className={`min-h-[40px] rounded-xl px-4 py-2 text-sm font-semibold transition whitespace-nowrap ${
-                activeTab === 'instellingen'
-                  ? 'bg-[#332C4A] text-[#EFE6DF]'
-                  : 'text-[#A99BB7] hover:text-[#EFE6DF]'
-              }`}
+              onClick={onSignOut}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[#C8B6E2]/22 bg-[#29233C] px-3.5 py-2 text-sm font-medium text-[#E8B4BC] hover:bg-[#332C4A]"
             >
-              Instellingen
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              Uitloggen
             </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => setUnlocked(false)}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-[#C8B6E2]/22 bg-[#29233C] px-3.5 py-2 text-sm font-medium text-[#CEC3D7] hover:bg-[#332C4A]"
-          >
-            <Lock className="h-4 w-4" aria-hidden="true" />
-            Vergrendel
-          </button>
+          )}
         </div>
       </div>
 
-      {activeTab === 'logboek' ? (
+      {/* Optional one-click localStorage -> Cloud migration notice */}
+      {!isTherapist && hasLocalDataToMigrate && onMigrateLocalData && (
+        <section className="no-print flex flex-col gap-3 rounded-3xl border border-[#F4CBB2]/35 bg-[#29233C]/95 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#F4CBB2]/15 text-[#F4CBB2]">
+              <UploadCloud className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-sm font-semibold text-[#EFE6DF]">
+                Lokale gegevens gevonden op dit toestel
+              </h2>
+              <p className="mt-0.5 text-xs text-[#CEC3D7]">
+                Zet eerder opgeslagen avonden en instellingen veilig over naar de gedeelde cloud.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={isMigrating}
+            onClick={() => void onMigrateLocalData()}
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#F4CBB2]/90 px-4 py-2 text-sm font-semibold text-[#1F1B2E] transition hover:bg-[#F4CBB2] disabled:opacity-60"
+          >
+            <UploadCloud className="h-4 w-4" aria-hidden="true" />
+            {isMigrating ? 'Overzetten...' : 'Zet over naar cloud'}
+          </button>
+        </section>
+      )}
+      {migrationMessage && (
+        <p
+          role="status"
+          className="no-print rounded-2xl border border-[#B7C9BD]/35 bg-[#B7C9BD]/12 px-4 py-2.5 text-sm font-medium text-[#EFE6DF]"
+        >
+          {migrationMessage}
+        </p>
+      )}
+
+      {isTherapist || activeTab === 'logboek' ? (
         <div className="space-y-6">
           {/* Summary metrics */}
           <section className="print-surface grid grid-cols-2 gap-4 rounded-3xl border border-[#C8B6E2]/16 bg-[#29233C]/90 p-5 md:grid-cols-4">
@@ -814,15 +954,19 @@ export function ParentView({
                     Geen registratie op {formatDutchDate(selectedDate)}
                   </p>
                   <p className="mt-1 max-w-xs text-sm text-[#A99BB7]">
-                    Kies een gemarkeerde dag op de kalender, of voeg zelf slaapgegevens toe.
+                    {isTherapist
+                      ? 'Kies een gemarkeerde dag op de kalender om het logboek te bekijken.'
+                      : 'Kies een gemarkeerde dag op de kalender, of voeg zelf slaapgegevens toe.'}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateParentFields(selectedDate, { parentNote: '' })}
-                    className="mt-4 min-h-[44px] rounded-2xl bg-[#E8B4BC]/90 px-5 py-2 text-sm font-semibold text-[#1F1B2E] transition hover:bg-[#E8B4BC]"
-                  >
-                    Logboek voor deze dag aanmaken
-                  </button>
+                  {!isTherapist && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateParentFields(selectedDate, { parentNote: '' })}
+                      className="mt-4 min-h-[44px] rounded-2xl bg-[#E8B4BC]/90 px-5 py-2 text-sm font-semibold text-[#1F1B2E] transition hover:bg-[#E8B4BC]"
+                    >
+                      Logboek voor deze dag aanmaken
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1074,6 +1218,146 @@ export function ParentView({
             </section>
           </div>
 
+          {/* Access Management (Admin Only) */}
+          {isAdmin && (
+            <section className="rounded-3xl border border-[#C8B6E2]/22 bg-[#29233C]/95 p-5 sm:p-6 lg:col-span-12">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#C8B6E2]/15 text-[#C8B6E2]">
+                    <Users className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h2 className="text-lg font-semibold text-[#EFE6DF]">
+                      Toegang beheren (privé-lijst)
+                    </h2>
+                    <p className="mt-0.5 max-w-2xl text-sm text-[#CEC3D7]">
+                      Alleen onderstaande Google-accounts mogen de app openen. Ouders kunnen alles
+                      bijwerken; een therapeut heeft alleen meekijk-toegang tot het logboek en de
+                      rapportages.
+                    </p>
+                  </div>
+                </div>
+                {userEmail && (
+                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#B7C9BD]/30 bg-[#B7C9BD]/12 px-3 py-1.5 text-xs font-medium text-[#EFE6DF] whitespace-nowrap">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#B7C9BD]" aria-hidden="true" />
+                    Aangemeld als {userEmail}
+                  </span>
+                )}
+              </div>
+
+              <ul className="mt-5 space-y-2.5">
+                <li className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#B7C9BD]/25 bg-[#1F1B2E]/85 px-4 py-3">
+                  <div>
+                    <p className="text-sm font-semibold text-[#EFE6DF]">{ADMIN_EMAIL}</p>
+                    <p className="text-xs text-[#A99BB7]">Beheerder · Volledige toegang</p>
+                  </div>
+                  <span className="rounded-xl bg-[#B7C9BD]/18 px-3 py-1 text-xs font-semibold text-[#B7C9BD]">
+                    Altijd actief
+                  </span>
+                </li>
+
+                {members.map((m) => (
+                  <li
+                    key={m.email}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C8B6E2]/16 bg-[#1F1B2E]/85 px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#EFE6DF]">
+                        {m.displayName ? `${m.displayName} ` : ''}
+                        <span className="font-normal text-[#CEC3D7]">{m.email}</span>
+                      </p>
+                      <p className="text-xs text-[#A99BB7]">
+                        {m.role === 'parent'
+                          ? 'Ouder · Kan lezen en bewerken'
+                          : 'Therapeut · Alleen lezen (logboek & PDF)'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {onUpdateMemberRole && (
+                        <select
+                          aria-label={`Rol voor ${m.email}`}
+                          value={m.role}
+                          onChange={(e) =>
+                            void onUpdateMemberRole(m.email, e.target.value as InvitableRole)
+                          }
+                          className="min-h-[38px] rounded-xl border border-[#C8B6E2]/22 bg-[#29233C] px-2.5 py-1 text-xs text-[#EFE6DF]"
+                        >
+                          <option value="parent">Ouder</option>
+                          <option value="therapist">Therapeut (lezen)</option>
+                        </select>
+                      )}
+                      {onDeleteMember && (
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteMember(m.email)}
+                          aria-label={`Verwijder toegang voor ${m.email}`}
+                          className="flex h-9 w-9 items-center justify-center rounded-xl text-[#E8B4BC] hover:bg-[#332C4A]"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+
+              <form
+                onSubmit={(e) => void handleAddMemberSubmit(e)}
+                className="mt-5 grid grid-cols-1 gap-2.5 border-t border-[#C8B6E2]/12 pt-4 md:grid-cols-12"
+              >
+                <input
+                  type="email"
+                  required
+                  value={memberEmail}
+                  onChange={(e) => {
+                    setMemberEmail(e.target.value);
+                    setMemberError('');
+                    setMemberSuccess('');
+                  }}
+                  placeholder="E-mailadres (bijv. mama@voorbeeld.be)"
+                  aria-label="E-mailadres uitnodigen"
+                  className="rounded-2xl border border-[#C8B6E2]/20 bg-[#1F1B2E] px-3.5 py-2.5 text-sm text-[#EFE6DF] placeholder-[#7C6F8C] md:col-span-5"
+                />
+                <input
+                  type="text"
+                  value={memberName}
+                  onChange={(e) => setMemberName(e.target.value)}
+                  placeholder="Naam (optioneel)"
+                  aria-label="Naam (optioneel)"
+                  className="rounded-2xl border border-[#C8B6E2]/20 bg-[#1F1B2E] px-3.5 py-2.5 text-sm text-[#EFE6DF] placeholder-[#7C6F8C] md:col-span-3"
+                />
+                <select
+                  aria-label="Kies rol"
+                  value={memberRole}
+                  onChange={(e) => setMemberRole(e.target.value as InvitableRole)}
+                  className="min-h-[44px] rounded-2xl border border-[#C8B6E2]/20 bg-[#1F1B2E] px-3 py-2 text-sm text-[#EFE6DF] md:col-span-2"
+                >
+                  <option value="parent">Ouder</option>
+                  <option value="therapist">Therapeut</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={memberBusy}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl bg-[#E8B4BC]/90 px-4 py-2 text-sm font-semibold text-[#1F1B2E] transition hover:bg-[#E8B4BC] disabled:opacity-60 md:col-span-2"
+                >
+                  <UserPlus className="h-4 w-4" aria-hidden="true" />
+                  Toegang geven
+                </button>
+              </form>
+
+              {memberError && (
+                <p role="alert" className="mt-2.5 text-xs font-medium text-[#E8B4BC]">
+                  {memberError}
+                </p>
+              )}
+              {memberSuccess && (
+                <p role="status" className="mt-2.5 text-xs font-medium text-[#B7C9BD]">
+                  {memberSuccess}
+                </p>
+              )}
+            </section>
+          )}
+
           {/* Reset & beheer */}
           <section className="rounded-3xl border border-[#E8B4BC]/24 bg-[#29233C]/95 p-5 sm:p-6 lg:col-span-12">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -1167,9 +1451,9 @@ export function ParentView({
                     Volledige reset (logboek &amp; sessies wissen)
                   </h3>
                   <p className="mt-1 text-sm text-[#CEC3D7]">
-                    Wist alle opgeslagen check-ins, spelletjes-logs, piekers en sessies van dit
-                    toestel. De ingestelde avondritueel-stappen, kletskaartjes en ouder-pincode
-                    blijven bewaard.
+                    Wist alle opgeslagen check-ins, spelletjes-logs, piekers en sessies uit de
+                    gedeelde cloud. De ingestelde avondritueel-stappen, kletskaartjes en
+                    ouder-pincode blijven bewaard.
                   </p>
                 </div>
 

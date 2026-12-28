@@ -1,0 +1,315 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() <= 200
+        && request.auth.token.email_verified == true;
+    }
+
+    function callerEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateId(id) {
+      return id is string && id.size() == 10 && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidEmailKey(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 200
+        && email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isAdmin() {
+      return hasVerifiedEmail() && callerEmail() == 'kevin@sleeckx.be';
+    }
+
+    function memberPath(workspaceId, emailKey) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId)/members/$(emailKey);
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isAdmin() || (hasVerifiedEmail() && exists(memberPath(workspaceId, callerEmail())));
+    }
+
+    function isParentOrAdmin(workspaceId) {
+      return isAdmin() || (
+        hasVerifiedEmail()
+        && exists(memberPath(workspaceId, callerEmail()))
+        && get(memberPath(workspaceId, callerEmail())).data.role == 'parent'
+      );
+    }
+
+    // ---------- Entity Validators (Pure static checks, no resource/diff reads) ----------
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['name', 'ownerEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'ownerEmail', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.ownerEmail is string && data.ownerEmail.size() >= 5 && data.ownerEmail.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, emailKey) {
+      return data.keys().hasAll(['email', 'role', 'addedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'addedByUid', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email == emailKey && isValidEmailKey(data.email)
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
+        && data.role in ['parent', 'therapist']
+        && data.addedByUid is string && data.addedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['ritualSteps', 'chatCards', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['ritualSteps', 'chatCards', 'updatedByUid', 'updatedAt'])
+        && data.ritualSteps is list && data.ritualSteps.size() <= 40
+        && (data.ritualSteps.size() == 0 || data.ritualSteps[0] is map)
+        && data.chatCards is list && data.chatCards.size() >= 1 && data.chatCards.size() <= 80
+        && data.chatCards[0] is map
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidParentLock(data) {
+      return data.keys().hasAll(['pinCode', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['pinCode', 'updatedByUid', 'updatedAt'])
+        && data.pinCode is string && data.pinCode.size() == 4 && data.pinCode.matches('^[0-9]{4}$')
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyState(data) {
+      return data.keys().hasAll(['currentShift', 'activeDate', 'currentCardIndex', 'completedStepIds', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['currentShift', 'activeDate', 'currentCardIndex', 'completedStepIds', 'updatedByUid', 'updatedAt'])
+        && data.currentShift in ['mama', 'papa']
+        && isValidDateId(data.activeDate)
+        && data.currentCardIndex is number && data.currentCardIndex >= 0 && data.currentCardIndex <= 50
+        && data.completedStepIds is list && data.completedStepIds.size() <= 50
+        && (data.completedStepIds.size() == 0 || data.completedStepIds[0] is string)
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEveningLog(data, logDate) {
+      return data.keys().hasAll([
+          'id', 'date', 'lastUpdatedAt', 'shiftMode',
+          'ritualCompletedIds', 'checkIns', 'panicCount', 'panicEvents',
+          'toolsUsed', 'worryCount', 'parentNote', 'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'date', 'lastUpdatedAt', 'shiftMode',
+          'ritualCompletedIds', 'stepFeelings', 'checkIns', 'panicCount', 'panicEvents',
+          'toolsUsed', 'activityLogs', 'worryCount',
+          'estimatedSleepTime', 'wakeCount', 'morningMood', 'parentNote',
+          'updatedByUid', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.date == logDate
+        && data.lastUpdatedAt is string && data.lastUpdatedAt.size() <= 40
+        && data.shiftMode in ['mama', 'papa']
+        && data.ritualCompletedIds is list && data.ritualCompletedIds.size() <= 50
+        && (data.ritualCompletedIds.size() == 0 || data.ritualCompletedIds[0] is string)
+        && (!('stepFeelings' in data) || (data.stepFeelings is map && data.stepFeelings.keys().size() <= 50))
+        && data.checkIns is list && data.checkIns.size() <= 100
+        && (data.checkIns.size() == 0 || data.checkIns[0] is map)
+        && data.panicCount is number && data.panicCount >= 0 && data.panicCount <= 500
+        && data.panicEvents is list && data.panicEvents.size() <= 200
+        && (data.panicEvents.size() == 0 || data.panicEvents[0] is map)
+        && data.toolsUsed is list && data.toolsUsed.size() <= 20
+        && (data.toolsUsed.size() == 0 || data.toolsUsed[0] is string)
+        && (!('activityLogs' in data) || (data.activityLogs is list && data.activityLogs.size() <= 200 && (data.activityLogs.size() == 0 || data.activityLogs[0] is map)))
+        && data.worryCount is number && data.worryCount >= 0 && data.worryCount <= 500
+        && (!('estimatedSleepTime' in data) || (data.estimatedSleepTime is string && data.estimatedSleepTime.size() <= 60))
+        && (!('wakeCount' in data) || (data.wakeCount is number && data.wakeCount >= 0 && data.wakeCount <= 100))
+        && (!('morningMood' in data) || data.morningMood in ['uitgerust', 'rustig', 'moe', 'gespannen', 'verdrietig'])
+        && data.parentNote is string && data.parentNote.size() <= 3000
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorry(data, worryId) {
+      return data.keys().hasAll(['id', 'text', 'icon', 'createdAt', 'locked', 'ownerUid', 'serverCreatedAt'])
+        && data.keys().hasOnly(['id', 'text', 'icon', 'createdAt', 'locked', 'ownerUid', 'serverCreatedAt'])
+        && data.id == worryId
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.icon in ['wolkje', 'hartje', 'ster', 'maan', 'druppel']
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && data.locked is bool
+        && data.ownerUid is string && data.ownerUid == request.auth.uid
+        && data.serverCreatedAt is timestamp;
+    }
+
+    // ---------- Workspace Root ----------
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && workspaceId == 'amy' && isWorkspaceMember(workspaceId);
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(workspaceId) && workspaceId == 'amy'
+        && isValidWorkspace(incoming())
+        && incoming().ownerEmail == callerEmail()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(workspaceId) && workspaceId == 'amy'
+        && isValidWorkspace(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      // ---------- Authorized Members (Allowlist) ----------
+      match /members/{memberEmail} {
+        allow get: if isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidEmailKey(memberEmail)
+          && (isAdmin() || (hasVerifiedEmail() && callerEmail() == memberEmail));
+        allow list: if isValidId(workspaceId) && workspaceId == 'amy' && isAdmin();
+        allow create: if isAdmin()
+          && isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidEmailKey(memberEmail)
+          && memberEmail != 'kevin@sleeckx.be'
+          && isValidMember(incoming(), memberEmail)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isAdmin()
+          && isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidEmailKey(memberEmail)
+          && memberEmail != 'kevin@sleeckx.be'
+          && isValidMember(incoming(), memberEmail)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'addedByUid', 'updatedAt'])
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if isAdmin()
+          && isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidEmailKey(memberEmail)
+          && memberEmail != 'kevin@sleeckx.be';
+      }
+
+      // ---------- Config: Settings & Parent Lock ----------
+      match /config/settings {
+        allow get: if isValidId(workspaceId) && workspaceId == 'amy' && isWorkspaceMember(workspaceId);
+        allow list: if false;
+        allow create, update: if isSignedIn()
+          && isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidSettings(incoming())
+          && incoming().updatedAt == request.time
+          && isParentOrAdmin(workspaceId);
+        allow delete: if false;
+      }
+
+      match /config/parentLock {
+        allow get: if isValidId(workspaceId) && workspaceId == 'amy' && isParentOrAdmin(workspaceId);
+        allow list: if false;
+        allow create, update: if isSignedIn()
+          && isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidParentLock(incoming())
+          && incoming().updatedAt == request.time
+          && isParentOrAdmin(workspaceId);
+        allow delete: if false;
+      }
+
+      // ---------- Live Daily State ----------
+      match /state/current {
+        allow get: if isValidId(workspaceId) && workspaceId == 'amy' && isParentOrAdmin(workspaceId);
+        allow list: if false;
+        allow create, update: if isSignedIn()
+          && isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidDailyState(incoming())
+          && incoming().updatedAt == request.time
+          && isParentOrAdmin(workspaceId);
+        allow delete: if false;
+      }
+
+      // ---------- Evening Logs ----------
+      match /logs/{logDate} {
+        allow get: if isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidDateId(logDate)
+          && isWorkspaceMember(workspaceId);
+        allow list: if isValidId(workspaceId) && workspaceId == 'amy'
+          && isWorkspaceMember(workspaceId);
+        allow create: if isSignedIn()
+          && isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidDateId(logDate)
+          && isValidEveningLog(incoming(), logDate)
+          && incoming().updatedAt == request.time
+          && isParentOrAdmin(workspaceId);
+        allow update: if isSignedIn()
+          && isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidDateId(logDate)
+          && isValidEveningLog(incoming(), logDate)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastUpdatedAt', 'shiftMode', 'ritualCompletedIds', 'stepFeelings',
+            'checkIns', 'panicCount', 'panicEvents', 'toolsUsed', 'activityLogs',
+            'worryCount', 'estimatedSleepTime', 'wakeCount', 'morningMood',
+            'parentNote', 'updatedByUid', 'updatedAt'
+          ])
+          && incoming().id == existing().id
+          && incoming().date == existing().date
+          && incoming().updatedAt == request.time
+          && isParentOrAdmin(workspaceId);
+        allow delete: if isSignedIn()
+          && isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidDateId(logDate)
+          && isParentOrAdmin(workspaceId);
+      }
+
+      // ---------- Piekerdoosje Worries ----------
+      match /worries/{worryId} {
+        allow get: if isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidId(worryId)
+          && isParentOrAdmin(workspaceId);
+        allow list: if isValidId(workspaceId) && workspaceId == 'amy'
+          && isParentOrAdmin(workspaceId);
+        allow create: if isSignedIn()
+          && isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidId(worryId)
+          && isValidWorry(incoming(), worryId)
+          && incoming().serverCreatedAt == request.time
+          && isParentOrAdmin(workspaceId);
+        allow update: if isSignedIn()
+          && isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidId(worryId)
+          && isValidWorry(incoming(), worryId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'icon', 'locked'])
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().serverCreatedAt == existing().serverCreatedAt
+          && isParentOrAdmin(workspaceId);
+        allow delete: if isSignedIn()
+          && isValidId(workspaceId) && workspaceId == 'amy'
+          && isValidId(worryId)
+          && isParentOrAdmin(workspaceId);
+      }
+    }
+  }
+}
