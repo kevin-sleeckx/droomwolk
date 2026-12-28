@@ -1,0 +1,176 @@
+@import "tailwindcss";
+
+:root {
+  --bg-night: #1F1B2E;
+  --bg-night-deep: #171324;
+  --surface-card: #29233C;
+  --surface-elevated: #332C4A;
+  --border-soft: rgba(200, 182, 226, 0.16);
+  --border-strong: rgba(232, 180, 188, 0.34);
+  --text-cream: #EFE6DF;
+  --text-secondary: #CEC3D7;
+  --text-muted: #A99BB7;
+  --accent-rose: #E8B4BC;
+  --accent-lavender: #C8B6E2;
+  --accent-peach: #F4CBB2;
+  --accent-sage: #B7C9BD;
+  --dimmer-bg: #07050C;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-night);
+    color: var(--text-cream);
+    font-family: "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Nunito", "Quicksand", ui-rounded, system-ui, -apple-system, sans-serif;
+    letter-spacing: 0.01em;
+    -webkit-font-smoothing: antialiased;
+    color-scheme: dark;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    font-family: inherit;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--accent-rose);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom calm volume range sliders (melatonin-safe) */
+input[type="range"].sleep-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border-radius: 9999px;
+  background: #3A3252;
+  cursor: pointer;
+}
+
+input[type="range"].sleep-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background: var(--accent-rose);
+  border: 3px solid #29233C;
+  box-shadow: 0 2px 10px rgba(232, 180, 188, 0.25);
+  transition: transform 150ms ease;
+}
+
+input[type="range"].sleep-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+input[type="range"].sleep-slider::-moz-range-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background: var(--accent-rose);
+  border: 3px solid #29233C;
+  box-shadow: 0 2px 10px rgba(232, 180, 188, 0.25);
+}
+
+/* Gentle breathing cloud animation (compositor transform & opacity only) */
+@keyframes softTwinkle {
+  0%, 100% {
+    opacity: 0.22;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.58;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes softStarPop {
+  0% {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-soft-twinkle {
+  animation: softTwinkle 6.5s ease-in-out infinite;
+}
+
+.animate-gentle-float {
+  animation: gentleFloat 6s ease-in-out infinite;
+}
+
+.animate-star-pop {
+  animation: softStarPop 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-soft-twinkle,
+  .animate-gentle-float,
+  .animate-star-pop {
+    animation: none !important;
+  }
+}
+
+/* Print view for therapist report */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #1f1b2e !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-surface {
+    background: #ffffff !important;
+    color: #1f1b2e !important;
+    border: 1px solid #d4cddc !important;
+    box-shadow: none !important;
+  }
+  .print-text-dark {
+    color: #1f1b2e !important;
+  }
+  .print-muted {
+    color: #554c66 !important;
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
