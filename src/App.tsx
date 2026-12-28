@@ -433,13 +433,31 @@ export default function App() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+          ? err.code
+          : '';
       const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('popup-closed-by-user')) {
+      const host = window.location.hostname;
+
+      if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+        setAuthError(
+          `Het domein "${host}" staat nog niet op de lijst met geautoriseerde domeinen in Firebase. Voeg "${host}" toe in Firebase Console onder Authentication → Instellingen → Geautoriseerde domeinen.`
+        );
+      } else if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed-by-user')) {
         setAuthError('Het inlogvenster werd gesloten. Probeer het gerust opnieuw.');
-      } else if (msg.includes('popup-blocked')) {
+      } else if (code === 'auth/cancelled-popup-request') {
+        setAuthError('Er stond al een inlogvenster open. Probeer het opnieuw.');
+      } else if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
         setAuthError('Je browser blokkeerde het inlogvenster. Sta pop-ups toe voor deze app.');
+      } else if (code === 'auth/operation-not-allowed') {
+        setAuthError('Google-inlog staat nog niet ingeschakeld in Firebase Authentication.');
+      } else if (code === 'auth/network-request-failed') {
+        setAuthError('Geen verbinding met de inlogserver. Controleer je internetverbinding.');
       } else {
-        setAuthError('Inloggen met Google lukte niet. Controleer je verbinding en probeer opnieuw.');
+        setAuthError(
+          `Inloggen met Google lukte niet${code ? ` (${code})` : ''}. Controleer je verbinding en de domeininstelling in Firebase.`
+        );
       }
     } finally {
       setAuthBusy(false);
