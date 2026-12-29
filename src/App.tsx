@@ -1,3 +1,4 @@
+import {CloudBuddy} from './components/Flappie';
 import { useEffect, useRef, useState } from 'react';
 import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
@@ -517,6 +518,7 @@ export default function App() {
   }
 
 
+  const withBuddy = eveningFlowOpen || (activeTab !== 'home' && activeTab !== 'ouders');
   const visibleSteps = getVisibleRitualSteps(state.settings.ritualSteps, state.currentShift);
   const completedIds = state.completedStepIdsByDate[state.activeDate] ?? [];
   const completedCount = visibleSteps.filter((s) => completedIds.includes(s.id)).length;
@@ -623,7 +625,7 @@ export default function App() {
 
       {/* Top Navigation Bar — clean 3-zone contract on desktop, compact on mobile */}
       <header className="no-print sticky top-0 z-30 border-b border-[#C8B6E2]/14 bg-[#1F1B2E]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-[56px] max-w-6xl items-center justify-between gap-4 px-4 md:h-[64px] md:gap-8 md:px-6">
+        <div className={`mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 md:px-5 lg:gap-5 ${withBuddy ? "with-buddy h-[66px]" : "h-[56px] md:h-[64px]"}`}>
           <button
             type="button"
             onClick={() => {
@@ -632,10 +634,11 @@ export default function App() {
             }}
             className="text-base font-bold tracking-tight text-[#EFE6DF] whitespace-nowrap shrink-0 md:text-lg"
           >
-            Amy&apos;s Droomwolkje
+            <span className="brand-long">Amy&apos;s </span>Droomwolkje
           </button>
 
-          <nav aria-label="Hoofdnavigatie" className="hidden items-center gap-6 md:flex">
+          {withBuddy && <CloudBuddy/>}
+          <nav aria-label="Hoofdnavigatie" className="hidden items-center gap-3 lg:gap-6 md:flex">
             {NAV_ITEMS.map((item) => {
               const active = !eveningFlowOpen && activeTab === item.id;
               return (
@@ -664,8 +667,8 @@ export default function App() {
             className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-2xl bg-[#E8B4BC]/90 px-3.5 py-2 text-xs font-semibold text-[#1F1B2E] transition hover:bg-[#E8B4BC] whitespace-nowrap shrink-0 sm:px-4 sm:text-sm"
           >
             <Moon className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Ik wil wat hulp</span>
-            <span className="sm:hidden">Hulp</span>
+            <span className="hidden lg:inline">Ik wil wat hulp</span>
+            <span className="lg:hidden">Hulp</span>
           </button>
         </div>
       </header>
@@ -901,6 +904,7 @@ export default function App() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#120E1D]/88 p-4 backdrop-blur-sm"
         >
           <div className="w-full max-w-md rounded-3xl border border-[#C8B6E2]/25 bg-[#29233C] p-6 shadow-2xl">
+            <CloudBuddy/>
             <h2 id="confirm-new-evening-title" className="text-xl font-bold text-[#EFE6DF]">
               Nieuwe avond starten?
             </h2>

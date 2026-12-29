@@ -176,3 +176,49 @@
     scale: 1.13;
   }
 }
+.buddy {
+  width: 76px;
+  height: 54px;
+  position: relative;
+  flex: none;
+  margin: 0 auto;
+  animation: drift 7.5s ease-in-out infinite;
+}
+.buddy img {
+  position: relative;
+  display: block;
+  height: 100%;
+  margin: auto;
+}
+.buddy .pillow {
+  box-shadow: 0 3px 8px #998add30;
+}
+.buddy .pet-heart {
+  font-size: 16px;
+}
+.buddy.sleepy {
+  opacity: 0.38;
+  animation: none;
+}
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate(-3px, 1px) rotate(-2deg);
+  }
+  50% {
+    transform: translate(3px, -2px) rotate(2deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .buddy {
+    animation: none;
+  }
+}
+.buddy:active {
+  animation-play-state: paused;
+}
+@media (max-width: 400px) {
+  .with-buddy .brand-long {
+    display: none;
+  }
+}

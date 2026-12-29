@@ -1,4 +1,4 @@
-import { Moon } from 'lucide-react';
+import {CloudBuddy} from './Flappie';
 
 interface DimmerOverlayProps {
   visible: boolean;
@@ -16,7 +16,7 @@ export function DimmerOverlay({ visible, isAudioPlaying, onDismiss }: DimmerOver
       aria-label="Tik om het scherm weer zacht aan te zetten"
       className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#07050C] p-8 text-center transition-opacity"
     >
-      <Moon className="h-10 w-10 text-[#6F627D]" aria-hidden="true" />
+      <CloudBuddy dim/>
       <p className="mt-4 text-base font-medium text-[#7C6F8C]">
         Slaap lekker, Amy.
       </p>

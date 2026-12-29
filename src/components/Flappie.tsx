@@ -44,27 +44,47 @@ export function Flappie({
         </span>
       ))}
       <div className="pillow" />
-      <Stroke
-        onPet={stroke}
-        onTap={() => {
-          if (!sleep) setRest((r) => !r);
-        }}
-        label={
-          sleep
-            ? 'Aai Flappie'
-            : rest
-              ? 'Maak Flappie wakker'
-              : 'Laat Flappie dutten'
-        }
-      >
-        {model && !failed ? (
+      {model && !failed ? (
+        <div className="stroke">
           <Suspense fallback={picture}>
-            <Model angle={angle} asleep={asleep} pet={pet} onFail={fail} />
+            <Model
+              angle={angle}
+              asleep={asleep}
+              pet={pet}
+              onFail={fail}
+              onPet={stroke}
+              onTap={() => {
+                if (!sleep) setRest((r) => !r);
+              }}
+            />
           </Suspense>
-        ) : (
-          picture
-        )}
-      </Stroke>
+          {pet && (
+            <span
+              className="pet-heart"
+              aria-hidden
+              style={{ left: '70%', top: '15%' }}
+            >
+              ♥
+            </span>
+          )}
+        </div>
+      ) : (
+        <Stroke
+          onPet={stroke}
+          onTap={() => {
+            if (!sleep) setRest((r) => !r);
+          }}
+          label={
+            sleep
+              ? 'Aai Flappie'
+              : rest
+                ? 'Maak Flappie wakker'
+                : 'Laat Flappie dutten'
+          }
+        >
+          {picture}
+        </Stroke>
+      )}
       {model && !failed && (
         <input
           className="turn"
@@ -91,6 +111,7 @@ export function Flappie({
           }}
           className="rounded-full bg-[#43385e] px-3 text-sm"
           onClick={() => {
+            stroke(false);
             turn(0);
             show(!model);
           }}
@@ -157,6 +178,35 @@ export function Comfort({
         <X />
         Sluiten
       </button>
+    </div>
+  );
+}
+
+// A small companion in the header leaves the entire question and controls free.
+export function CloudBuddy({ dim = false }: { dim?: boolean }) {
+  const [pet, setPet] = useState(false);
+  const [rest, setRest] = useState(false);
+  const picture = (
+    <img
+      draggable={false}
+      src={dim || rest || pet ? '/rust.webp' : '/flappie.webp'}
+      alt=""
+    />
+  );
+  return (
+    <div className={'buddy' + (dim ? ' sleepy' : '')}>
+      <span className="pillow" aria-hidden />
+      {dim ? (
+        picture
+      ) : (
+        <Stroke
+          label="Aai Flappie op het wolkje"
+          onTap={() => setRest((r) => !r)}
+          onPet={setPet}
+        >
+          {picture}
+        </Stroke>
+      )}
     </div>
   );
 }

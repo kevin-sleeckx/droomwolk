@@ -1,4 +1,4 @@
-import { Comfort } from "./Flappie";
+import { Comfort, CloudBuddy } from "./Flappie";
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -153,7 +153,7 @@ export function PanicOverlay({
       <div className="mx-auto max-w-3xl space-y-5">
         {/* Top bar */}
         {!more ? <Comfort onClose={handleCloseOverlay} more={()=>setMore(true)}/> : <>
-        <div className="flex items-center justify-between gap-3">
+        <div className="sticky top-0 z-10 flex min-h-[66px] flex-wrap items-center justify-between gap-1 bg-[#181426]">
           {activeTool ? (
             <button
               type="button"
@@ -164,9 +164,10 @@ export function PanicOverlay({
               Andere keuze
             </button>
           ) : (
-            <p className="text-base font-semibold text-[#E8B4BC]">Rustig hulpscherm</p>
+            <p className="text-base font-semibold text-[#E8B4BC]">Hulp</p>
           )}
 
+          <CloudBuddy/>
           <button
             type="button"
             onClick={handleCloseOverlay}
