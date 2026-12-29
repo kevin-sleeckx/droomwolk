@@ -65,6 +65,24 @@ export function filterLogsForPeriod(
   };
 }
 
+// Each evening contributes once, including evenings with several check-ins.
+export function eveningGroups(logs: EveningLog[]) {
+  return (['mama', 'papa'] as const).map(parent => {
+    const nights = logs.filter(l => l.shiftMode === parent);
+    const scores = nights.map(getAverageStress).filter((n): n is number => n !== null);
+    const average = scores.length
+      ? (scores.reduce((sum,n) => sum + n, 0) / scores.length).toFixed(1).replace('.', ',')
+      : '—';
+    return {
+      parent: parent === 'mama' ? 'Mama' : 'Papa',
+      count: nights.length,
+      withHelp: nights.filter(l => l.panicCount > 0).length,
+      measured: scores.length,
+      average,
+    };
+  });
+}
+
 export function generateTherapistPdfReport(
   logs: EveningLog[],
   ritualSteps: RitualStep[],
@@ -145,6 +163,25 @@ export function generateTherapistPdfReport(
   });
   y += 29;
 
+  if (sorted.length) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('Avonden per geregistreerde ouder', margin, y);
+    y += 6;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    for (const group of eveningGroups(sorted)) {
+      doc.text(
+        group.parent + '    |    Avonden: ' + group.count + '    |    Met hulpknop: ' +
+        group.withHelp + '    |    Gem. spanning: ' + group.average +
+        '    |    Avonden met score: ' + group.measured, margin, y
+      );
+      y += 5;
+    }
+    doc.text('De hulpknop geeft gebruik van de app aan. Daaruit is geen paniekaanval af te leiden.', margin, y);
+    y += 10;
+  }
+
   // Compact calendar / overview table
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
@@ -166,7 +203,7 @@ export function generateTherapistPdfReport(
     { label: 'Datum', w: 28 },
     { label: 'Ouder', w: 20 },
     { label: 'Stress', w: 18 },
-    { label: 'Paniek', w: 16 },
+    { label: 'Hulp', w: 16 },
     { label: 'Inslaaptijd', w: 26 },
     { label: 'Wakker', w: 18 },
     { label: 'Ochtendgevoel', w: 54 },

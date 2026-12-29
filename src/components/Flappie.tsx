@@ -2,6 +2,7 @@ import { useState, lazy, Suspense } from 'react';
 const Model = lazy(() => import('./Model'));
 import { Cat, Heart, Rabbit, X } from 'lucide-react';
 import './flappie.css';
+import { Stroke } from './Stroke';
 
 export function Flappie({
   sleep = false,
@@ -12,7 +13,17 @@ export function Flappie({
 }) {
   const [rest, setRest] = useState(false);
   const [model, show] = useState(false);
-  const asleep = sleep || rest;
+  const [pet, stroke] = useState(false);
+  const [angle, turn] = useState(0);
+  const [failed, fail] = useState(false);
+  const asleep = sleep || rest || pet;
+  const picture = (
+    <img
+      draggable={false}
+      src={asleep ? '/rust.webp' : '/flappie.webp'}
+      alt="Flappie op een wolkje"
+    />
+  );
   return (
     <div className="sky">
       <span aria-hidden="true" className="crescent" />
@@ -33,24 +44,42 @@ export function Flappie({
         </span>
       ))}
       <div className="pillow" />
-      {model ? (
-        <Suspense fallback={null}>
-          <Model />
-        </Suspense>
-      ) : (
-        <button
-          type="button"
-          disabled={sleep}
-          aria-label={asleep ? 'Flappie slaapt' : 'Laat Flappie dutten'}
-          onClick={() => setRest(!rest)}
-        >
-          <img
-            src={asleep ? '/rust.webp' : '/flappie.webp'}
-            alt="Flappie op een wolkje"
-          />
-        </button>
+      <Stroke
+        onPet={stroke}
+        onTap={() => {
+          if (!sleep) setRest((r) => !r);
+        }}
+        label={
+          sleep
+            ? 'Aai Flappie'
+            : rest
+              ? 'Maak Flappie wakker'
+              : 'Laat Flappie dutten'
+        }
+      >
+        {model && !failed ? (
+          <Suspense fallback={picture}>
+            <Model angle={angle} asleep={asleep} pet={pet} onFail={fail} />
+          </Suspense>
+        ) : (
+          picture
+        )}
+      </Stroke>
+      {model && !failed && (
+        <input
+          className="turn"
+          aria-label="Draai Flappie"
+          type="range"
+          min="-180"
+          max="180"
+          value={angle}
+          onChange={(e) => turn(+e.target.value)}
+        />
       )}
-      {interactive && (
+      {failed && (
+        <small role="status">3D is hier niet beschikbaar. Aaien kan wel.</small>
+      )}
+      {interactive && !failed && (
         <button
           type="button"
           style={{
@@ -61,7 +90,10 @@ export function Flappie({
             animation: 'none',
           }}
           className="rounded-full bg-[#43385e] px-3 text-sm"
-          onClick={() => show(!model)}
+          onClick={() => {
+            turn(0);
+            show(!model);
+          }}
         >
           {model ? 'Terug' : '3D'}
         </button>
@@ -96,13 +128,11 @@ export function Comfort({
         }
       </p>
       {choice === 2 && (
-        <button
-          aria-label="Aai de poes"
-          className="text-6xl"
-          onClick={() => setPet(!pet)}
-        >
-          {pet ? '😻' : '🐱'}
-        </button>
+        <div style={{ height: 90, fontSize: 62 }}>
+          <Stroke label="Aai de poes" onPet={setPet} onTap={() => setPet(!pet)}>
+            {pet ? '😻' : '🐱'}
+          </Stroke>
+        </div>
       )}
       {['Knuffel Flappie', 'Aai de poes', 'Even samen'].map((title, i) => {
         const Icon = [Rabbit, Cat, Heart][i];

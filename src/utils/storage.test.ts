@@ -32,7 +32,7 @@ import {
   updateRitualStep,
   validatePinFormat,
 } from './storage';
-import { filterLogsForPeriod } from './pdfReport';
+import { eveningGroups, filterLogsForPeriod } from './pdfReport';
 
 test('shift mode switches and updates today log automatically', () => {
   const base = createInitialState(new Date('2026-12-25T20:00:00'));
@@ -262,4 +262,16 @@ test('parent extra sleep log fields persist, create empty day entries, appear in
 
   const last7 = filterLogsForPeriod(state.logs, '7d', '2026-12-26', []);
   assert.ok(last7.filtered.length >= 6);
+});
+
+test('parent overview counts help per night and excludes unscored nights from averages', () => {
+  const state = createInitialState(new Date('2026-12-25T20:00:00'));
+  const log = setShiftMode(state, 'mama').logs.find(l => l.date === state.activeDate)!;
+  const entry = { id: 'a', timestamp: log.lastUpdatedAt, feelings: [], bodySignals: [] };
+  const [mama,papa] = eveningGroups([
+    { ...log, panicCount: 3, checkIns: [{...entry, stressScore: 2}, {...entry, stressScore: 4}] },
+    { ...log, date:'2026-12-24', panicCount: 0, checkIns: [] },
+  ]);
+  assert.deepEqual(mama, {parent:'Mama',count:2,withHelp:1,measured:1,average:'3,0'});
+  assert.equal(papa.average,'—');
 });

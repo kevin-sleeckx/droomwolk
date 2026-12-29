@@ -1,3 +1,4 @@
+import {VoiceNotes} from "./VoiceNotes";
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -30,6 +31,7 @@ import {
 import { ADMIN_EMAIL, InvitableRole, WorkspaceMember, WorkspaceRole } from '../lib/firebase';
 import { AppState, EveningLog, MorningMoodId } from '../types';
 import {
+  eveningGroups,
   PdfPeriodId,
   filterLogsForPeriod,
   generateTherapistPdfReport,
@@ -336,15 +338,11 @@ export function ParentView({
     );
   };
 
+  const datesForSelected = checkedPdfDates.length ? checkedPdfDates : [selectedDate];
+  const { filtered, label } = filterLogsForPeriod(
+    state.logs, pdfPeriod, state.activeDate, datesForSelected
+  );
   const handleExportPDF = () => {
-    const datesForSelected =
-      checkedPdfDates.length > 0 ? checkedPdfDates : selectedDate ? [selectedDate] : [];
-    const { filtered, label } = filterLogsForPeriod(
-      state.logs,
-      pdfPeriod,
-      state.activeDate,
-      datesForSelected
-    );
     generateTherapistPdfReport(
       filtered,
       state.settings.ritualSteps,
@@ -899,6 +897,19 @@ export function ParentView({
                 </button>
               </div>
             </div>
+            <h3 className="font-semibold">Avonden per ouder · {label}</h3>
+            <div className="my-3 grid grid-cols-2 gap-3">
+              {eveningGroups(filtered).map(group => (
+                <div key={group.parent} className="space-y-1 rounded-2xl bg-white/5 p-3 text-sm">
+                  <strong>{group.parent}</strong>
+                  <p>Avonden · {group.count}</p>
+                  <p>Met hulpknop · {group.withHelp}</p>
+                  <p>Gem. spanning · {group.average}</p>
+                  <p>Met score · {group.measured}</p>
+                </div>
+              ))}
+            </div>
+            <p className="mb-4 text-sm text-[#CEC3D7]">De hulpknop telt hier één keer per avond. Amy kan die ook gebruiken om gewoon even met Flappie te spelen.</p>
             {pdfMessage && (
               <p
                 role="status"
@@ -989,6 +1000,7 @@ export function ParentView({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <VoiceNotes edit/>
           {/* Manage Ritual Steps */}
           <section className="rounded-3xl border border-[#C8B6E2]/16 bg-[#29233C]/90 p-5 sm:p-6 lg:col-span-7">
             <h2 className="text-lg font-semibold text-[#EFE6DF]">Avondritueel beheren</h2>

@@ -95,3 +95,84 @@
     animation: none;
   }
 }
+.stroke {
+  position: relative;
+  height: 100%;
+  aspect-ratio: 1;
+  margin: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+  text-align: center;
+}
+.stroke img,
+.stroke canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.pet-heart {
+  position: absolute;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  color: #ffc7d0;
+  font-size: 30px;
+  text-shadow: 0 2px 6px #802950;
+  line-height: 1;
+}
+.sky .turn {
+  position: absolute;
+  height: 44px;
+  width: 62%;
+  left: 17%;
+  bottom: -15px;
+  accent-color: #ffc2cb;
+  touch-action: pan-y;
+}
+.sky:has(.turn) {
+  margin-bottom: 28px;
+}
+.sky small {
+  display: block;
+  position: absolute;
+  top: 97%;
+  width: 100%;
+  text-align: center;
+}
+.sky:has(small) {
+  margin-bottom: 32px;
+}
+@media (pointer: coarse) {
+  button,
+  select,
+  summary,
+  input[type='range'] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  button,
+  summary,
+  select {
+    touch-action: manipulation;
+  }
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sky .stroke img {
+    animation: floaty 7s ease-in-out infinite;
+  }
+  .pet-heart {
+    animation: softbeat 1.6s ease-in-out infinite;
+  }
+}
+@keyframes softbeat {
+  50% {
+    scale: 1.13;
+  }
+}

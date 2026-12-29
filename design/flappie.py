@@ -63,7 +63,36 @@ for k in [-1,1]:
  face('Lus',-.705+k*.099,-.425,.51+k*.13,.134,.097,.191,bow,-.633)
 face('Knoop',-.705,-.512,.51,.099,.085,.093,bow)
 for o in closed:o.hide_render=True
-b.ops.export_scene.gltf(filepath=os.path.abspath('public/Flappie.glb'),export_format='GLB',use_renderable=True)
+# Soft contact shading baked into vertex colours for mobile devices.
+from mathutils.bvhtree import BVHTree
+b.context.view_layer.update()
+points=[];faces=[]
+objects=[o for o in s.objects if o.type=='MESH' and not o.hide_render]
+for obj in objects:
+ base=len(points)
+ points.extend(obj.matrix_world @ v.co for v in obj.data.vertices)
+ faces.extend([[base+i for i in f.vertices] for f in obj.data.polygons])
+tree=BVHTree.FromPolygons(points,faces)
+rays=[]
+for i in range(32):
+ z=(i+.5)/32
+ r=m.sqrt(1-z*z)
+ rays.append(Vector((r*m.cos(i*2.4),r*m.sin(i*2.4),z)))
+for obj in objects:
+ colors=obj.data.color_attributes.new(name='Soft',type='FLOAT_COLOR',domain='POINT')
+ normal=obj.matrix_world.to_3x3().inverted().transposed()
+ for v in obj.data.vertices:
+  p=obj.matrix_world @ v.co
+  n=(normal @ v.normal).normalized()
+  rot=n.to_track_quat('Z','Y')
+  occlusion=0
+  for ray in rays:
+   dist=tree.ray_cast(p+n*.004,rot @ ray,.36)[3]
+   if dist!=None:occlusion+=(1-dist/.36)*ray.z
+  a=1-.78*occlusion/16
+  colors.data[v.index].color=(a,a,a,1)
+b.ops.export_scene.gltf(filepath=os.path.abspath('public/Flappie.glb'),export_format='GLB',use_renderable=True,export_vertex_color="ACTIVE")
+if "--model-only" in __import__("sys").argv: __import__("sys").exit(0)
 def aim(o):o.rotation_euler=(Vector((0,0,1.68))-o.location).to_track_quat('-Z','Y').to_euler()
 for pos,power,tint in [((-3,-4,6),520,(1,.82,.68)),((3,1,5),660,(1,.73,.68)),((2,-4,3),160,(.72,.8,1))]:
  b.ops.object.light_add(type='AREA',location=pos);o=b.context.object;o.data.energy=power;o.data.size=3;o.data.color=tint;aim(o)

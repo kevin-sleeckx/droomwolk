@@ -1,3 +1,4 @@
+import {VoiceNotes} from "./VoiceNotes";
 import { useState } from 'react';
 import {
   Heart,
@@ -112,6 +113,7 @@ export function HomeView({
           Ik wil wat hulp
         </button>
       </div>
+      <VoiceNotes/>
       <details className="text-left rounded-2xl bg-white/5 p-4">
         <summary className="cursor-pointer">
           Vanavond met {shift} · aanpassen
