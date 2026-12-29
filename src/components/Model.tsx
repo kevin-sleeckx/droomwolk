@@ -1,3 +1,4 @@
+import awakeImage from '../assets/flappie.webp';
 import { createRig } from './FlappieRig';
 import { addFleece } from './Plush';
 import { useEffect, useRef, useState } from 'react';
@@ -244,7 +245,7 @@ export default function Model({
   }, [ready, angle, asleep, pet]);
   return (
     <>
-      {!ready && <img src="/flappie.webp" alt="Flappie" />}
+      {!ready && <img src={awakeImage} alt="Flappie" />}
       <canvas
         style={{
           position: 'absolute',

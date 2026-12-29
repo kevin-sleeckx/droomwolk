@@ -1,3 +1,5 @@
+import awakeImage from '../assets/flappie.webp';
+import sleepingImage from '../assets/rust.webp';
 import { useState, lazy, Suspense } from 'react';
 const Model = lazy(() => import('./Model'));
 import { Cat, Heart, Rabbit, X } from 'lucide-react';
@@ -20,7 +22,7 @@ export function Flappie({
   const picture = (
     <img
       draggable={false}
-      src={asleep ? '/rust.webp' : '/flappie.webp'}
+      src={asleep ? sleepingImage : awakeImage}
       alt="Flappie op een wolkje"
     />
   );
@@ -189,7 +191,7 @@ export function CloudBuddy({ dim = false }: { dim?: boolean }) {
   const picture = (
     <img
       draggable={false}
-      src={dim || rest || pet ? '/rust.webp' : '/flappie.webp'}
+      src={dim || rest || pet ? sleepingImage : awakeImage}
       alt=""
     />
   );
