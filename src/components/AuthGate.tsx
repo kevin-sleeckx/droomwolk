@@ -71,7 +71,7 @@ export function AuthGate({
             </button>
 
             <p className="mt-5 text-xs leading-relaxed text-[#A99BB7]">
-              Alle gegevens worden versleuteld en privé in de cloud bewaard. Alleen accounts die
+              Het logboek wordt gedeeld via Firebase. Stemberichten blijven op dit toestel. Alleen accounts die
               door de beheerder zijn uitgenodigd hebben toegang.
             </p>
           </>

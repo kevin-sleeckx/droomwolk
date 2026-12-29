@@ -165,6 +165,9 @@ export default function App() {
 
   const isAudioPlaying =
     activeChannels.brown || activeChannels.rain || activeChannels.lullaby;
+  const [loaded, setLoaded] = useState(false);
+  const [writeFailed, setWriteFailed] = useState(false);
+  const reportFailure = () => setWriteFailed(true);
   const canWrite = userRole === 'admin' || userRole === 'parent';
 
   // Flush any debounced parent-field log edits before page hide or unmount
@@ -175,7 +178,7 @@ export default function App() {
     pendingLogsRef.current.clear();
     if (canWrite && auth.currentUser) {
       toFlush.forEach((log) => {
-        void saveEveningLogToCloud(log);
+        void saveEveningLogToCloud(log).catch(reportFailure);
       });
     }
   };
@@ -192,7 +195,7 @@ export default function App() {
       const latest = pendingLogsRef.current.get(log.date);
       pendingLogsRef.current.delete(log.date);
       if (latest) {
-        void saveEveningLogToCloud(latest);
+        void saveEveningLogToCloud(latest).catch(reportFailure);
       }
     }, 1000);
     pendingLogTimersRef.current.set(log.date, timerId);
@@ -205,7 +208,7 @@ export default function App() {
       activeDate: next.activeDate,
       currentCardIndex: next.currentCardIndex,
       completedStepIds: next.completedStepIdsByDate[next.activeDate] ?? [],
-    });
+    }).catch(reportFailure);
   };
 
   const applyAndSync = (
@@ -235,15 +238,15 @@ export default function App() {
             pendingLogTimersRef.current.delete(targetLog.date);
             pendingLogsRef.current.delete(targetLog.date);
           }
-          void saveEveningLogToCloud(targetLog);
+          void saveEveningLogToCloud(targetLog).catch(reportFailure);
         }
       }
     }
     if (options?.syncSettings) {
-      void saveSettingsToCloud(next.settings);
+      void saveSettingsToCloud(next.settings).catch(reportFailure);
     }
     if (options?.syncPin) {
-      void saveParentLockToCloud(next.settings.pinCode);
+      void saveParentLockToCloud(next.settings.pinCode).catch(reportFailure);
     }
     return next;
   };
@@ -251,9 +254,13 @@ export default function App() {
   // Monitor Firebase Auth state & resolve workspace membership
   useEffect(() => {
     let active = true;
+    let generation = 0;
     const unsubAuth = onAuthStateChanged(auth, (firebaseUser) => {
       void (async () => {
         if (!active) return;
+        const current = ++generation;
+        setLoaded(false);
+        setWriteFailed(false);
         if (!firebaseUser) {
           setUser(null);
           setUserRole('unauthorized');
@@ -265,20 +272,20 @@ export default function App() {
         setUser(firebaseUser);
         try {
           const role = await resolveUserRole(firebaseUser);
-          if (!active) return;
+          if (!active || current !== generation) return;
           setUserRole(role);
-          if (role === 'unauthorized') {
+          if (role !== 'admin' && role !== 'parent') {
             setAuthPhase('unauthorized');
             return;
           }
           if (role === 'admin' || role === 'parent') {
             await ensureInitialCloudDocs();
           }
-          if (!active) return;
+          if (!active || current !== generation) return;
           setHasLocalDataToMigrate(checkHasLocalMigrationData());
           setAuthPhase('ready');
         } catch (err) {
-          if (!active) return;
+          if (!active || current !== generation) return;
           console.error('Toegangscontrole fout:', err);
           setAuthError('Aanmelden of controleren van toegang lukte niet. Probeer opnieuw.');
           setAuthPhase('signed_out');
@@ -295,16 +302,32 @@ export default function App() {
   useEffect(() => {
     if (authPhase !== 'ready' || userRole === 'unauthorized') return;
 
+    // Never open the dashboard with a temporary PIN or write over a still-loading log.
+    const pending = new Set(['logs', 'settings', 'lock', 'daily', 'worries']);
+    let live = true;
+    const received = (name: string) => {
+      if (live && pending.delete(name) && pending.size === 0) setLoaded(true);
+    };
+    const failed = () => {
+      if (!live) return;
+      live = false;
+      setLoaded(false);
+      setAuthError('Het logboek kon niet worden geladen. Controleer je verbinding en meld opnieuw aan.');
+      setAuthPhase('signed_out');
+    };
+
     const unsubs: (() => void)[] = [];
 
     unsubs.push(
       subscribeLogs((cloudLogs) => {
+        received('logs');
         setState((prev) => ({ ...prev, logs: cloudLogs }));
-      })
+      }, failed)
     );
 
     unsubs.push(
       subscribeSettings((remoteSettings) => {
+        received('settings');
         setState((prev) => ({
           ...prev,
           settings: {
@@ -313,12 +336,13 @@ export default function App() {
             chatCards: remoteSettings.chatCards,
           },
         }));
-      })
+      }, failed)
     );
 
     if (userRole === 'admin' || userRole === 'parent') {
       unsubs.push(
         subscribeParentLock((remotePin) => {
+          received('lock');
           setState((prev) => ({
             ...prev,
             settings: {
@@ -326,11 +350,12 @@ export default function App() {
               pinCode: remotePin,
             },
           }));
-        })
+        }, failed)
       );
 
       unsubs.push(
         subscribeDailyState((remoteDaily) => {
+          received('daily');
           const today = getTodayISO(new Date());
           const isSameDay = remoteDaily.activeDate === today;
           setState((prev) => ({
@@ -340,21 +365,23 @@ export default function App() {
             currentCardIndex: isSameDay ? remoteDaily.currentCardIndex : 0,
             completedStepIdsByDate: isSameDay ? { [today]: remoteDaily.completedStepIds } : {},
           }));
-        })
+        }, failed)
       );
 
       unsubs.push(
         subscribeWorries((cloudWorries) => {
+          received('worries');
           setState((prev) => ({ ...prev, worries: cloudWorries }));
-        })
+        }, failed)
       );
     }
 
     if (userRole === 'admin') {
-      unsubs.push(subscribeMembers((cloudMembers) => setMembers(cloudMembers)));
+      unsubs.push(subscribeMembers((cloudMembers) => setMembers(cloudMembers), failed));
     }
 
     return () => {
+      live = false;
       flushPendingLogWrites();
       unsubs.forEach((fn) => fn());
     };
@@ -398,12 +425,9 @@ export default function App() {
     };
   }, [authPhase, canWrite]);
 
-  // Always bring step counter into view when opening the card flow
   useEffect(() => {
-    if (eveningFlowOpen) {
-      window.scrollTo({ top: 0, behavior: 'auto' });
-    }
-  }, [eveningFlowOpen]);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [activeTab, eveningFlowOpen]);
 
   // Sleep timer countdown
   useEffect(() => {
@@ -504,10 +528,10 @@ export default function App() {
     }
   };
 
-  if (authPhase !== 'ready') {
+  if (authPhase !== 'ready' || !loaded) {
     return (
       <AuthGate
-        mode={authPhase === 'loading' ? 'loading' : authPhase === 'unauthorized' ? 'unauthorized' : 'signed_out'}
+        mode={authPhase === 'loading' || authPhase === 'ready' ? 'loading' : authPhase === 'unauthorized' ? 'unauthorized' : 'signed_out'}
         userEmail={user?.email}
         errorMessage={authError}
         isBusy={authBusy}
@@ -544,8 +568,8 @@ export default function App() {
     const today = stateRef.current.activeDate;
     const worriesToday = stateRef.current.worries.filter((w) => w.createdAt.startsWith(today));
     applyAndSync((prev) => resetTodayAll(prev, new Date()), { syncDaily: true });
-    void deleteEveningLogFromCloud(today);
-    worriesToday.forEach((w) => void deleteWorryFromCloud(w.id));
+    void deleteEveningLogFromCloud(today).catch(reportFailure);
+    worriesToday.forEach((w) => void deleteWorryFromCloud(w.id).catch(reportFailure));
     setFlowResetKey((k) => k + 1);
     setEveningFlowOpen(false);
   };
@@ -555,8 +579,8 @@ export default function App() {
     const logsToDelete = stateRef.current.logs.slice();
     const worriesToDelete = stateRef.current.worries.slice();
     applyAndSync((prev) => fullResetPreserveSettings(prev, new Date()), { syncDaily: true });
-    void deleteAllLogsInCloud(logsToDelete);
-    void clearAllWorriesInCloud(worriesToDelete);
+    void deleteAllLogsInCloud(logsToDelete).catch(reportFailure);
+    void clearAllWorriesInCloud(worriesToDelete).catch(reportFailure);
     setFlowResetKey((k) => k + 1);
     setEveningFlowOpen(false);
   };
@@ -673,6 +697,12 @@ export default function App() {
         </div>
       </header>
 
+      {writeFailed && (
+        <div role="alert" className="relative z-10 mx-auto max-w-lg rounded-xl bg-[#523549] p-4">
+          Niet alles is opgeslagen. Controleer je verbinding en probeer de wijziging opnieuw.
+          <button className="ml-3 underline" onClick={() => setWriteFailed(false)}>Sluiten</button>
+        </div>
+      )}
       {/* Main Content */}
       <main className="relative z-10 mx-auto max-w-6xl px-4 pt-5 pb-24 md:px-6 md:pt-7 md:pb-12">
         {eveningFlowOpen ? (
@@ -720,7 +750,10 @@ export default function App() {
                 isAudioPlaying={isAudioPlaying}
                 onNavigate={(tab) => {
                   if (tab === 'geluiden') setSoundSubTab('geluiden');
-                  setActiveTab(tab); if(tab==="ritueel") requestAnimationFrame(()=>document.getElementById("doosje")?.scrollIntoView());
+                  setActiveTab(tab);
+                  if (tab === 'ritueel') requestAnimationFrame(() => requestAnimationFrame(() =>
+                    document.getElementById('doosje')?.scrollIntoView()
+                  ));
                 }}
                 onStartEvening={() => setEveningFlowOpen(true)}
                 onRequestNewEvening={() => setConfirmNewEveningOpen(true)}
@@ -752,11 +785,11 @@ export default function App() {
                     syncLogDate: today,
                   });
                   const newest = next.worries[0];
-                  if (newest) void saveWorryToCloud(newest);
+                  if (newest) void saveWorryToCloud(newest).catch(reportFailure);
                 }}
                 onReleaseWorry={(worryId) => {
                   applyAndSync((prev) => releaseWorry(prev, worryId));
-                  void deleteWorryFromCloud(worryId);
+                  void deleteWorryFromCloud(worryId).catch(reportFailure);
                 }}
               />
             )}
@@ -840,7 +873,7 @@ export default function App() {
                 onClearWorries={() => {
                   const existing = stateRef.current.worries.slice();
                   applyAndSync((prev) => clearAllWorries(prev));
-                  void clearAllWorriesInCloud(existing);
+                  void clearAllWorriesInCloud(existing).catch(reportFailure);
                 }}
                 onResetToday={handleResetTodayParent}
                 onFullReset={handleFullResetParent}

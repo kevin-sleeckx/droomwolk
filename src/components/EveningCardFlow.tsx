@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -216,6 +216,10 @@ export function EveningCardFlow({
   );
   const [bodySignals, setBodySignals] = useState<BodySignalId[]>([]);
   const [savedDone, setSavedDone] = useState(false);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [cardIndex, savedDone]);
 
   const goToCard = (nextIndex: number) => {
     const clamped = Math.max(0, Math.min(maxCardIndex, nextIndex));

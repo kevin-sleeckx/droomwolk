@@ -450,8 +450,7 @@ export async function fetchInitialLogsOnce(): Promise<EveningLog[]> {
   }
 }
 
-export function subscribeLogs(onData: (logs: EveningLog[]) => void): () => void {
-  const path = `workspaces/${WORKSPACE_ID}/logs`;
+export function subscribeLogs(onData: (logs: EveningLog[]) => void, onError: () => void): () => void {
   const q = query(logsColRef(), orderBy('date', 'desc'), limit(365));
   return onSnapshot(
     q,
@@ -494,18 +493,17 @@ export function subscribeLogs(onData: (logs: EveningLog[]) => void): () => void 
       });
       onData(items);
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
+    onError
   );
 }
 
 export function subscribeSettings(
-  onData: (settings: { ritualSteps: AppSettings['ritualSteps']; chatCards: AppSettings['chatCards'] }) => void
+  onData: (settings: { ritualSteps: AppSettings['ritualSteps']; chatCards: AppSettings['chatCards'] }) => void, onError: () => void
 ): () => void {
-  const path = `workspaces/${WORKSPACE_ID}/config/settings`;
   return onSnapshot(
     settingsRef(),
     (snap) => {
-      if (!snap.exists()) return;
+      if (!snap.exists()) return onError();
       const data = snap.data() as Partial<AppSettings>;
       onData({
         ritualSteps: Array.isArray(data.ritualSteps)
@@ -517,31 +515,29 @@ export function subscribeSettings(
             : DEFAULT_SETTINGS.chatCards,
       });
     },
-    (error) => handleFirestoreError(error, OperationType.GET, path)
+    onError
   );
 }
 
-export function subscribeParentLock(onData: (pinCode: string) => void): () => void {
-  const path = `workspaces/${WORKSPACE_ID}/config/parentLock`;
+export function subscribeParentLock(onData: (pinCode: string) => void, onError: () => void): () => void {
   return onSnapshot(
     parentLockRef(),
     (snap) => {
-      if (!snap.exists()) return;
+      if (!snap.exists()) return onError();
       const data = snap.data() as { pinCode?: unknown };
       if (typeof data.pinCode === 'string' && /^\d{4}$/.test(data.pinCode)) {
         onData(data.pinCode);
-      }
+      } else onError();
     },
-    (error) => handleFirestoreError(error, OperationType.GET, path)
+    onError
   );
 }
 
-export function subscribeDailyState(onData: (daily: RemoteDailyState) => void): () => void {
-  const path = `workspaces/${WORKSPACE_ID}/state/current`;
+export function subscribeDailyState(onData: (daily: RemoteDailyState) => void, onError: () => void): () => void {
   return onSnapshot(
     dailyStateRef(),
     (snap) => {
-      if (!snap.exists()) return;
+      if (!snap.exists()) return onError();
       const data = snap.data() as Partial<RemoteDailyState>;
       onData({
         currentShift: data.currentShift === 'papa' ? 'papa' : 'mama',
@@ -555,12 +551,11 @@ export function subscribeDailyState(onData: (daily: RemoteDailyState) => void): 
           : [],
       });
     },
-    (error) => handleFirestoreError(error, OperationType.GET, path)
+    onError
   );
 }
 
-export function subscribeWorries(onData: (worries: WorryItem[]) => void): () => void {
-  const path = `workspaces/${WORKSPACE_ID}/worries`;
+export function subscribeWorries(onData: (worries: WorryItem[]) => void, onError: () => void): () => void {
   const q = query(worriesColRef(), orderBy('createdAt', 'desc'), limit(100));
   return onSnapshot(
     q,
@@ -577,12 +572,11 @@ export function subscribeWorries(onData: (worries: WorryItem[]) => void): () => 
       });
       onData(items);
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
+    onError
   );
 }
 
-export function subscribeMembers(onData: (members: WorkspaceMember[]) => void): () => void {
-  const path = `workspaces/${WORKSPACE_ID}/members`;
+export function subscribeMembers(onData: (members: WorkspaceMember[]) => void, onError: () => void): () => void {
   const q = query(membersColRef(), limit(50));
   return onSnapshot(
     q,
@@ -592,6 +586,6 @@ export function subscribeMembers(onData: (members: WorkspaceMember[]) => void): 
         .sort((a, b) => a.email.localeCompare(b.email));
       onData(items);
     },
-    (error) => handleFirestoreError(error, OperationType.LIST, path)
+    onError
   );
 }

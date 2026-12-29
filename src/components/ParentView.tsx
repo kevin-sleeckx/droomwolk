@@ -669,7 +669,6 @@ export function ParentView({
           <h1 className="mt-4 text-2xl font-bold text-[#EFE6DF]">Oudergedeelte</h1>
           <p className="mt-2 text-sm text-[#CEC3D7]">
             Voer de pincode van 4 cijfers in om het logboek en de instellingen te openen.
-            Standaard is dit 1234.
           </p>
 
           <form onSubmit={handlePinSubmit} className="mt-6 space-y-4">
