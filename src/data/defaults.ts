@@ -26,14 +26,14 @@ export const SHIFT_INFO: Record<
     shortLabel: 'Mama',
     title: 'Vanavond brengt mama mij naar bed',
     cardMessage:
-      'Papa vertrekt om 20:15 naar zijn werk en komt morgen weer thuis. Nu is mama bij mij en gaan we samen rustig slapen.',
+      'Papa vertrekt naar zijn werk en komt morgen weer thuis. Nu is mama bij mij en gaan we samen rustig slapen.',
     subNote: 'Dit is bekend. Mama blijft beneden of dichtbij.',
   },
   papa: {
-    buttonLabel: 'Papa (Weekend)',
+    buttonLabel: 'Papa (thuis)',
     shortLabel: 'Papa',
     title: 'Vanavond brengt papa mij naar bed',
-    cardMessage: 'Het is weekend! Papa gaat vanavond samen met mij mee naar boven.',
+    cardMessage: 'Papa gaat vanavond samen met mij mee naar boven.',
     subNote: 'Papa is vandaag en vannacht thuis.',
   },
 };
@@ -45,11 +45,11 @@ export const DEFAULT_RITUAL_STEPS: RitualStep[] = [
   { id: 'pyjama', label: 'Pyjama aan', hint: 'Zachte kleren voor de nacht' },
   { id: 'tanden', label: 'Tanden poetsen', hint: 'Boven en beneden' },
   { id: 'plassen', label: 'Plassen', hint: 'Nog even naar het toilet' },
-  { id: 'knuffel', label: 'Knuffel pakken', hint: 'Mijn lievelingsknuffel mee' },
+  { id: 'knuffel', label: 'Flappie pakken', hint: 'Mijn lievelingsknuffel mee' },
   {
     id: 'kusje_papa',
-    label: 'Kusje aan papa (20:15)',
-    hint: 'Papa gaat om 20:15 werken en komt morgen terug',
+    label: 'Kusje aan papa',
+    hint: 'Papa gaat werken en komt morgen terug',
     onlyShift: 'mama',
   },
   { id: 'in_bed', label: 'In bed onder mijn deken', hint: 'Tijd voor rust' },
@@ -211,7 +211,7 @@ export function createSeedLogs(now = new Date()): EveningLog[] {
       estimatedSleepTime: '45 min',
       wakeCount: 2,
       morningMood: 'moe',
-      parentNote: 'Afscheid om 20:15 was moeilijk. Fluisterkaartjes hielpen goed om haar af te leiden.',
+      parentNote: 'Afscheid was moeilijk. Fluisterkaartjes hielpen goed om haar af te leiden.',
     },
     {
       id: `log-${d2}`,
@@ -331,7 +331,7 @@ export function createSeedLogs(now = new Date()): EveningLog[] {
       estimatedSleepTime: '20 min',
       wakeCount: 0,
       morningMood: 'rustig',
-      parentNote: 'Afscheid om 20:15 ging veel rustiger vanavond.',
+      parentNote: 'Afscheid ging veel rustiger vanavond.',
     },
   ];
 }

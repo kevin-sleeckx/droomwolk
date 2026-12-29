@@ -516,43 +516,6 @@ export default function App() {
     );
   }
 
-  // Dedicated read-only view for invited therapist accounts
-  if (userRole === 'therapist') {
-    return (
-      <div className="relative min-h-screen bg-[#1F1B2E] text-[#EFE6DF]">
-        <StarfieldBackground />
-        <header className="no-print sticky top-0 z-30 border-b border-[#C8B6E2]/14 bg-[#1F1B2E]/90 backdrop-blur-md">
-          <div className="mx-auto flex h-[56px] max-w-6xl items-center justify-between gap-4 px-4 md:h-[64px] md:px-6">
-            <span className="text-base font-bold tracking-tight text-[#EFE6DF] md:text-lg">
-              Amy&apos;s Droomwolkje
-            </span>
-            <span className="rounded-xl border border-[#C8B6E2]/25 bg-[#29233C] px-3 py-1 text-xs font-medium text-[#C8B6E2]">
-              Therapeut · Alleen lezen
-            </span>
-          </div>
-        </header>
-        <main className="relative z-10 mx-auto max-w-6xl px-4 pt-6 pb-12 md:px-6">
-          <ParentView
-            state={state}
-            userEmail={user?.email}
-            userRole={userRole}
-            onSignOut={() => void handleSignOut()}
-            onUpdateParentFields={() => {}}
-            onAddRitualStep={() => {}}
-            onUpdateRitualStep={() => {}}
-            onDeleteRitualStep={() => {}}
-            onMoveRitualStep={() => {}}
-            onAddChatCard={() => {}}
-            onDeleteChatCard={() => {}}
-            onChangePin={() => {}}
-            onClearWorries={() => {}}
-            onResetToday={() => {}}
-            onFullReset={() => {}}
-          />
-        </main>
-      </div>
-    );
-  }
 
   const visibleSteps = getVisibleRitualSteps(state.settings.ritualSteps, state.currentShift);
   const completedIds = state.completedStepIdsByDate[state.activeDate] ?? [];
@@ -701,8 +664,8 @@ export default function App() {
             className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-2xl bg-[#E8B4BC]/90 px-3.5 py-2 text-xs font-semibold text-[#1F1B2E] transition hover:bg-[#E8B4BC] whitespace-nowrap shrink-0 sm:px-4 sm:text-sm"
           >
             <Moon className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Help, ik heb stress!</span>
-            <span className="sm:hidden">Help, stress!</span>
+            <span className="hidden sm:inline">Ik wil wat hulp</span>
+            <span className="sm:hidden">Hulp</span>
           </button>
         </div>
       </header>
@@ -754,7 +717,7 @@ export default function App() {
                 isAudioPlaying={isAudioPlaying}
                 onNavigate={(tab) => {
                   if (tab === 'geluiden') setSoundSubTab('geluiden');
-                  setActiveTab(tab);
+                  setActiveTab(tab); if(tab==="ritueel") requestAnimationFrame(()=>document.getElementById("doosje")?.scrollIntoView());
                 }}
                 onStartEvening={() => setEveningFlowOpen(true)}
                 onRequestNewEvening={() => setConfirmNewEveningOpen(true)}

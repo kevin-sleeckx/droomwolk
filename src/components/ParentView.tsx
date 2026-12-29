@@ -192,7 +192,7 @@ function StressTrendChart({ logs }: { logs: EveningLog[] }) {
       </svg>
       <div className="mt-2 flex flex-wrap items-center gap-5 text-xs text-[#CEC3D7]">
         <span>Roze stip: Mama (nachtshift papa)</span>
-        <span>Lavendel stip: Papa (weekend)</span>
+        <span>Lavendel stip: Papa (thuis)</span>
       </div>
     </div>
   );
@@ -393,7 +393,7 @@ export function ParentView({
             </span>
             <span aria-hidden="true" className="text-[#6F627D]">·</span>
             <span className="print-text-dark text-sm font-medium text-[#C8B6E2]">
-              {log.shiftMode === 'mama' ? 'Mama (nachtshift papa)' : 'Papa (weekend)'}
+              {log.shiftMode === 'mama' ? 'Mama (nachtshift papa)' : 'Papa (thuis)'}
             </span>
           </div>
           <span className="print-text-dark text-sm font-semibold text-[#F4CBB2] tabular-nums">
@@ -413,7 +413,7 @@ export function ParentView({
             {signalsText || '—'}
           </p>
           <p className="tabular-nums">
-            <strong className="print-text-dark text-[#EFE6DF]">Paniekknop:</strong>{' '}
+            <strong className="print-text-dark text-[#EFE6DF]">Hulpknop:</strong>{' '}
             {log.panicCount}x
             {toolsText ? ` (${toolsText})` : ''}
           </p>
@@ -601,7 +601,7 @@ export function ParentView({
                 rows={2}
                 value={log.parentNote}
                 onChange={(e) => onUpdateParentFields(log.date, { parentNote: e.target.value })}
-                placeholder="Bijv. Afscheid om 20:15 ging goed, fluisterkaartjes hielpen..."
+                placeholder="Bijv. Afscheid ging goed, fluisterkaartjes hielpen..."
                 className="print-surface w-full rounded-2xl border border-[#C8B6E2]/16 bg-[#1F1B2E] px-3.5 py-2.5 text-sm text-[#EFE6DF] placeholder-[#7C6F8C] focus:border-[#E8B4BC]/50"
               />
             </div>
@@ -831,7 +831,7 @@ export function ParentView({
               </p>
             </div>
             <div>
-              <p className="print-muted text-xs text-[#A99BB7]">Keer paniekknop</p>
+              <p className="print-muted text-xs text-[#A99BB7]">Hulp geopend</p>
               <p className="print-text-dark mt-1 text-2xl font-bold text-[#C8B6E2] tabular-nums">
                 {stats.totalPanic}
               </p>
@@ -1231,9 +1231,7 @@ export function ParentView({
                       Toegang beheren (privé-lijst)
                     </h2>
                     <p className="mt-0.5 max-w-2xl text-sm text-[#CEC3D7]">
-                      Alleen onderstaande Google-accounts mogen de app openen. Ouders kunnen alles
-                      bijwerken; een therapeut heeft alleen meekijk-toegang tot het logboek en de
-                      rapportages.
+                      Alleen ouders krijgen toegang. Deel een PDF tijdens een gesprek met de therapeut.
                     </p>
                   </div>
                 </div>
@@ -1269,23 +1267,10 @@ export function ParentView({
                       <p className="text-xs text-[#A99BB7]">
                         {m.role === 'parent'
                           ? 'Ouder · Kan lezen en bewerken'
-                          : 'Therapeut · Alleen lezen (logboek & PDF)'}
+                          : 'Oude uitnodiging · geen toegang'}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      {onUpdateMemberRole && (
-                        <select
-                          aria-label={`Rol voor ${m.email}`}
-                          value={m.role}
-                          onChange={(e) =>
-                            void onUpdateMemberRole(m.email, e.target.value as InvitableRole)
-                          }
-                          className="min-h-[38px] rounded-xl border border-[#C8B6E2]/22 bg-[#29233C] px-2.5 py-1 text-xs text-[#EFE6DF]"
-                        >
-                          <option value="parent">Ouder</option>
-                          <option value="therapist">Therapeut (lezen)</option>
-                        </select>
-                      )}
                       {onDeleteMember && (
                         <button
                           type="button"
@@ -1333,7 +1318,6 @@ export function ParentView({
                   className="min-h-[44px] rounded-2xl border border-[#C8B6E2]/20 bg-[#1F1B2E] px-3 py-2 text-sm text-[#EFE6DF] md:col-span-2"
                 >
                   <option value="parent">Ouder</option>
-                  <option value="therapist">Therapeut</option>
                 </select>
                 <button
                   type="submit"

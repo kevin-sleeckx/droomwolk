@@ -127,7 +127,7 @@ export function generateTherapistPdfReport(
   const cols = [
     { label: 'Geregistreerde avonden', value: String(sorted.length) },
     { label: 'Gem. stressscore', value: `${avgStress} / 5` },
-    { label: 'Paniekknop gebruikt', value: `${totalPanic}x` },
+    { label: 'Hulpknop gebruikt', value: `${totalPanic}x` },
     { label: 'Piekers op slot', value: `${totalWorries}x` },
     { label: 'Wakker / geroepen', value: wakeLogs.length > 0 ? `${totalWakes}x` : '—' },
   ];
@@ -250,7 +250,7 @@ export function generateTherapistPdfReport(
     const lines: string[] = [
       `Gevoelens: ${feelings || '—'}`,
       `Lichamelijke signalen: ${signals || '—'}`,
-      `Paniekknop: ${log.panicCount}x${tools ? ` (${tools})` : ''}   |   Piekerdoosje: ${log.worryCount} op slot`,
+      `Hulpknop: ${log.panicCount}x${tools ? ` (${tools})` : ''}   |   Piekerdoosje: ${log.worryCount} op slot`,
       `Inslaaptijd: ${log.estimatedSleepTime?.trim() || '—'}   |   Wakker/geroepen: ${typeof log.wakeCount === 'number' ? `${log.wakeCount}x` : '—'}   |   Ochtendgevoel: ${log.morningMood ? (morningMap.get(log.morningMood) ?? log.morningMood) : '—'}`,
     ];
     if (ritualFeelings) lines.push(`Gevoelens per ritueelkaart: ${ritualFeelings}`);
@@ -274,7 +274,7 @@ export function generateTherapistPdfReport(
     doc.setFontSize(9.5);
     doc.setTextColor(42, 34, 62);
     const timePart = formatDutchTime(log.lastUpdatedAt);
-    const shiftPart = log.shiftMode === 'mama' ? 'Mama (nachtshift papa)' : 'Papa (weekend)';
+    const shiftPart = log.shiftMode === 'mama' ? 'Mama (nachtshift papa)' : 'Papa (thuis)';
     doc.text(
       `${formatDutchDate(log.date)}${timePart ? ` · ${timePart}` : ''} · ${shiftPart}`,
       margin + 4,

@@ -318,7 +318,7 @@ export function setShiftMode(
 }
 
 export function getVisibleRitualSteps(steps: RitualStep[], shift: ShiftMode): RitualStep[] {
-  return steps.filter((step) => !step.onlyShift || step.onlyShift === shift);
+  return steps.filter((step) => !step.onlyShift || step.onlyShift === shift).map(step => step.id === 'kusje_papa' ? { ...step, label: step.label.replace(' (20:15)', ''), hint: step.hint?.replace(' om 20:15 ', ' ') } : step);
 }
 
 export function toggleRitualStep(

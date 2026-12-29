@@ -1,3 +1,4 @@
+import {getLocalDateFromISO,getTodayISO} from "../utils/storage";
 import { useState } from 'react';
 import {
   Check,
@@ -50,6 +51,7 @@ export function RitualView({
   onAddWorry,
   onReleaseWorry,
 }: RitualViewProps) {
+  const earlier=worries.filter(w=>getLocalDateFromISO(w.createdAt)<getTodayISO());
   const [worryText, setWorryText] = useState('');
   const [selectedIcon, setSelectedIcon] = useState<WorryIconId>('wolkje');
   const [justLocked, setJustLocked] = useState(false);
@@ -192,6 +194,7 @@ export function RitualView({
 
       {/* Right: Pieker- en Prikkeldoosje */}
       <section
+        id="doosje" style={{scrollMarginTop:76}}
         aria-label="Pieker- en Prikkeldoosje"
         className="flex flex-col rounded-3xl border border-[#C8B6E2]/16 bg-[#29233C]/90 p-5 sm:p-6 lg:col-span-5"
       >
@@ -211,7 +214,7 @@ export function RitualView({
             <p className="text-sm font-medium text-[#E8B4BC]">Veilig opbergen</p>
             <h2 className="mt-0.5 text-xl font-bold text-[#EFE6DF]">Pieker- en Prikkeldoosje</h2>
             <p className="mt-1 text-sm text-[#CEC3D7]">
-              Stop drukke gedachten erin. Ze blijven op slot tot morgenochtend.
+              Stop drukke gedachten erin. Een andere dag kun je er samen over praten.
             </p>
           </div>
         </div>
@@ -278,26 +281,9 @@ export function RitualView({
         </form>
 
         {/* Locked thoughts list */}
-        <div className="mt-6 flex-1 border-t border-[#C8B6E2]/14 pt-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-[#CEC3D7]">
-              In het doosje op slot ({worries.length})
-            </h3>
-            {worries.length > 0 && (
-              <span className="inline-flex items-center gap-1 text-xs text-[#F4CBB2]">
-                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                Tot morgenochtend
-              </span>
-            )}
-          </div>
-
-          {worries.length === 0 ? (
-            <p className="mt-3 text-sm text-[#A99BB7]">
-              Het doosje is nu leeg. Je kunt er altijd een drukke gedachte in stoppen.
-            </p>
-          ) : (
+        {earlier.length>0 && <details className="mt-5"><summary className="soft cursor-pointer">Ik wil ergens over praten</summary>
             <ul className="mt-3 space-y-2.5">
-              {worries.map((item) => (
+              {earlier.map((item) => (
                 <li
                   key={item.id}
                   className="flex items-center justify-between gap-3 rounded-2xl border border-[#C8B6E2]/14 bg-[#1F1B2E]/80 px-3.5 py-3"
@@ -307,7 +293,7 @@ export function RitualView({
                       {renderWorryIcon(item.icon, 'h-4 w-4')}
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-[#EFE6DF]">{item.text}</p>
+                      <p className="break-words whitespace-pre-wrap text-sm font-medium text-[#EFE6DF]">{item.text}</p>
                       <p className="text-xs text-[#A99BB7] tabular-nums">
                         Op slot gezet om {formatDutchTime(item.createdAt)}
                       </p>
@@ -315,17 +301,15 @@ export function RitualView({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onReleaseWorry(item.id)}
+                    onClick={() => {if(window.confirm("Dit briefje uit het doosje verwijderen?")) onReleaseWorry(item.id)}}
                     aria-label={`Haal '${item.text}' uit het doosje`}
                     className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl text-[#CEC3D7] transition hover:bg-[#332C4A] hover:text-[#F4CBB2]"
                   >
-                    <Unlock className="h-4 w-4" aria-hidden="true" />
+                    Loslaten
                   </button>
                 </li>
               ))}
-            </ul>
-          )}
-        </div>
+            </ul></details>}
       </section>
     </div>
   );

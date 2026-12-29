@@ -97,7 +97,6 @@ export async function resolveUserRole(user: User): Promise<WorkspaceRole> {
     if (!snap.exists()) return 'unauthorized';
     const data = snap.data() as Partial<WorkspaceMember>;
     if (data.role === 'parent') return 'parent';
-    if (data.role === 'therapist') return 'therapist';
     return 'unauthorized';
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);

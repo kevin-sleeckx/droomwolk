@@ -54,9 +54,6 @@ service cloud.firestore {
       return /databases/$(database)/documents/workspaces/$(workspaceId)/members/$(emailKey);
     }
 
-    function isWorkspaceMember(workspaceId) {
-      return isAdmin() || (hasVerifiedEmail() && exists(memberPath(workspaceId, callerEmail())));
-    }
 
     function isParentOrAdmin(workspaceId) {
       return isAdmin() || (
@@ -81,7 +78,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['email', 'displayName', 'role', 'addedByUid', 'createdAt', 'updatedAt'])
         && data.email is string && data.email == emailKey && isValidEmailKey(data.email)
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
-        && data.role in ['parent', 'therapist']
+        && data.role == "parent"
         && data.addedByUid is string && data.addedByUid == request.auth.uid
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -169,7 +166,7 @@ service cloud.firestore {
 
     // ---------- Workspace Root ----------
     match /workspaces/{workspaceId} {
-      allow get: if isValidId(workspaceId) && workspaceId == 'amy' && isWorkspaceMember(workspaceId);
+      allow get: if isValidId(workspaceId) && workspaceId == 'amy' && isParentOrAdmin(workspaceId);
       allow list: if false;
       allow create: if isAdmin()
         && isValidId(workspaceId) && workspaceId == 'amy'
@@ -216,7 +213,7 @@ service cloud.firestore {
 
       // ---------- Config: Settings & Parent Lock ----------
       match /config/settings {
-        allow get: if isValidId(workspaceId) && workspaceId == 'amy' && isWorkspaceMember(workspaceId);
+        allow get: if isValidId(workspaceId) && workspaceId == 'amy' && isParentOrAdmin(workspaceId);
         allow list: if false;
         allow create, update: if isSignedIn()
           && isValidId(workspaceId) && workspaceId == 'amy'
@@ -253,9 +250,9 @@ service cloud.firestore {
       match /logs/{logDate} {
         allow get: if isValidId(workspaceId) && workspaceId == 'amy'
           && isValidDateId(logDate)
-          && isWorkspaceMember(workspaceId);
+          && isParentOrAdmin(workspaceId);
         allow list: if isValidId(workspaceId) && workspaceId == 'amy'
-          && isWorkspaceMember(workspaceId);
+          && isParentOrAdmin(workspaceId);
         allow create: if isSignedIn()
           && isValidId(workspaceId) && workspaceId == 'amy'
           && isValidDateId(logDate)

@@ -1,3 +1,5 @@
+import { Flappie, Comfort } from "./Flappie";
+import {useState} from "react";
 import { Lock, LogOut, Moon, ShieldCheck } from 'lucide-react';
 import { ADMIN_EMAIL } from '../lib/firebase';
 import { StarfieldBackground } from './StarfieldBackground';
@@ -19,18 +21,15 @@ export function AuthGate({
   onSignIn,
   onSignOut,
 }: AuthGateProps) {
+  const [help,setHelp]=useState(false);
+  if(help)return <div className="min-h-screen bg-[#1F1B2E] text-white px-4 py-8"><Comfort onClose={()=>setHelp(false)}/></div>;
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-[#1F1B2E] px-4 py-10 text-[#EFE6DF]">
       <StarfieldBackground />
 
       <div className="relative z-10 w-full max-w-md rounded-3xl border border-[#C8B6E2]/22 bg-[#29233C]/95 p-7 text-center shadow-2xl backdrop-blur-md sm:p-9">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-[#E8B4BC]/25 bg-[#E8B4BC]/14 text-[#E8B4BC]">
-          {mode === 'unauthorized' ? (
-            <Lock className="h-8 w-8" aria-hidden="true" />
-          ) : (
-            <Moon className="h-8 w-8" aria-hidden="true" />
-          )}
-        </div>
+        <Flappie/>
+        <button className="soft help mt-4" onClick={()=>setHelp(true)}>Ik wil wat hulp</button>
 
         <h1 className="mt-5 text-2xl font-bold tracking-tight text-[#EFE6DF]">
           Amy&apos;s Droomwolkje
